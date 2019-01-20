@@ -7,3 +7,4 @@ build*
 /.DS_Store
 /doc/repl.pdf
 /doc/repl.tex
+doc/auto
