@@ -1,0 +1,28 @@
+#+TITLE: Ideas for Buzz enhancement
+
+* [0/3] Bitwise Data Structure
+Bitwise operations are quite important for message passing. Currently, Buzz serializes everything in a very expensive manner, and it does not allow one to control how many bits go in a message. The idea would be to have a data structure that allows that natively. This data structure could, in fact, be a native type, e.g. called bitfield, in which you specify how many bits you want. Integers could also implicitly be considered as bitfields of size 32, but not viceversa because a bitfield can be any size.
+** TODO Devise possible syntax for bit fields and their operations
+#+BEGIN_SRC javascript
+  //
+  // Initialization
+  //
+  // Empty bitfield
+  b = !!
+  // Bitfield with initial elements
+  b = !0,1,0,1!
+  //
+  // Operations
+  //
+  // Repetition
+  b = !0,1,1,0! * 3
+  //    b = !0,1,1,0,0,1,1,0,0,1,1,0!
+  // Appending
+  b = !0,1,1,0! + !1,0,0,1!
+  //    b = !0,1,1,0,1,0,0,1!
+  b = !0,1,1,0! + 255
+  //    b = !0,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,1,1,1,1,1!
+  //    same with floats
+#+END_SRC
+** TODO Change formal grammar
+** TODO Change compiler

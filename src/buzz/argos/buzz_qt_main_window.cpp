@@ -817,62 +817,67 @@ void GetBuzzScriptFromDbgInfo(const void* key, void* data, void* params) {
 void CBuzzQTMainWindow::PopulateBuzzControllers() {
    /* Get list of controllable entities */
    CSpace& cSpace = CSimulator::GetInstance().GetSpace();
-   CSpace::TMapPerType& tControllables = cSpace.GetEntitiesByType("controller");
-   /* Go through them and
-    * - keep a pointer to each Buzz controller
-    * - keep a pointer to each Buzz-controlled robot
-    * - make sure only one script was associated
-    */
-   QString cDbgFile;
-   buzzdebug_t tDbgInfo = NULL;
-   for(CSpace::TMapPerType::iterator it = tControllables.begin();
-       it != tControllables.end();
-       ++it) {
-      /* Try to convert the controller into a Buzz controller */
-      CControllableEntity* pcControllable = any_cast<CControllableEntity*>(it->second);
-      CBuzzController* pcBuzzController = dynamic_cast<CBuzzController*>(&(pcControllable->GetController()));
-      if(pcBuzzController) {
-         /* Conversion succeeded, add to indices */
-         m_vecControllers.push_back(pcBuzzController);
-         m_vecRobots.push_back(&pcControllable->GetParent());
-         /* Get file name */
-         if(cDbgFile.isEmpty() && !pcBuzzController->GetDbgInfoFName().empty()) {
-            cDbgFile = pcBuzzController->GetDbgInfoFName().c_str();
-            tDbgInfo = pcBuzzController->GetBuzzDbgInfo();
+   try {
+      CSpace::TMapPerType& tControllables = cSpace.GetEntitiesByType("controller");
+      /* Go through them and
+       * - keep a pointer to each Buzz controller
+       * - keep a pointer to each Buzz-controlled robot
+       * - make sure only one script was associated
+       */
+      QString cDbgFile;
+      buzzdebug_t tDbgInfo = NULL;
+      for(CSpace::TMapPerType::iterator it = tControllables.begin();
+          it != tControllables.end();
+          ++it) {
+         /* Try to convert the controller into a Buzz controller */
+         CControllableEntity* pcControllable = any_cast<CControllableEntity*>(it->second);
+         CBuzzController* pcBuzzController = dynamic_cast<CBuzzController*>(&(pcControllable->GetController()));
+         if(pcBuzzController) {
+            /* Conversion succeeded, add to indices */
+            m_vecControllers.push_back(pcBuzzController);
+            m_vecRobots.push_back(&pcControllable->GetParent());
+            /* Get file name */
+            if(cDbgFile.isEmpty() && !pcBuzzController->GetDbgInfoFName().empty()) {
+               cDbgFile = pcBuzzController->GetDbgInfoFName().c_str();
+               tDbgInfo = pcBuzzController->GetBuzzDbgInfo();
+            }
+            /* Make sure there are no other scripts */
+            if(cDbgFile != pcBuzzController->GetDbgInfoFName().c_str())
+               LOGERR << "[WARNING] Ignoring debug file '"
+                      << pcBuzzController->GetDbgInfoFName()
+                      << "' because it conflicts with '"
+                      << cDbgFile.toStdString()
+                      << "'"
+                      << std::endl;
          }
-         /* Make sure there are no other scripts */
-         if(cDbgFile != pcBuzzController->GetDbgInfoFName().c_str())
-            LOGERR << "[WARNING] Ignoring debug file '"
-                   << pcBuzzController->GetDbgInfoFName()
-                   << "' because it conflicts with '"
-                   << cDbgFile.toStdString()
-                   << "'"
+         else {
+            LOGERR << "[WARNING] Entity \""
+                   << pcControllable->GetParent().GetId()
+                   << "\" does not have a Buzz controller associated"
                    << std::endl;
+         }
+      }
+      /* Now we have the files associated to the controllers */
+      if(tDbgInfo) {
+         /* Go through the debug file and load all the contained files */
+         QStringList cScripts;
+         buzzdict_foreach(tDbgInfo->script2off,
+                          GetBuzzScriptFromDbgInfo,
+                          &cScripts);
+         for(int i = 0; i < cScripts.size(); ++i)
+            OpenFile(cScripts[i]);
+         /* If exactly one script has been opened, that is the main one */
+         if(cScripts.size() != 1)
+            SetMainScript("");
+         else
+            SetMainScript(cScripts[0]);
       }
       else {
-         LOGERR << "[WARNING] Entity \""
-                << pcControllable->GetParent().GetId()
-                << "\" does not have a Buzz controller associated"
-                << std::endl;
+         SetMainScript("");
       }
    }
-   /* Now we have the files associated to the controllers */
-   if(tDbgInfo) {
-      /* Go through the debug file and load all the contained files */
-      QStringList cScripts;
-      buzzdict_foreach(tDbgInfo->script2off,
-                       GetBuzzScriptFromDbgInfo,
-                       &cScripts);
-      for(int i = 0; i < cScripts.size(); ++i)
-         OpenFile(cScripts[i]);
-      /* If exactly one script has been opened, that is the main one */
-      if(cScripts.size() != 1)
-         SetMainScript("");
-      else
-         SetMainScript(cScripts[0]);
-   }
-   else {
-      SetMainScript("");
+   catch(CARGoSException& ex) {
+      LOGERR << "[WARNING] " << ex.what() << std::endl;
    }
 }
 

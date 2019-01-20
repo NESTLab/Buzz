@@ -5,3 +5,5 @@ build*
 /doc/api.pdf
 /doc/api.tex
 /.DS_Store
+/doc/repl.pdf
+/doc/repl.tex

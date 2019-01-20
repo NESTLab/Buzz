@@ -69,6 +69,15 @@ target_link_libraries(bzzrun buzz buzzdbg)
 install(TARGETS bzzrun RUNTIME DESTINATION bin)
 
 #
+# Compile bzzrepl
+#
+if(RL_FOUND AND HISTORY_FOUND)
+  add_executable(bzzrepl bzzrepl.c)
+  target_link_libraries(bzzrepl buzz buzzdbg ${RL_LIBRARY} ${HISTORY_LIBRARY})
+  install(TARGETS bzzrepl RUNTIME DESTINATION bin)
+endif(RL_FOUND AND HISTORY_FOUND)
+
+#
 # Compile ARGoS-related stuff
 #
 if(ARGOS_FOUND)

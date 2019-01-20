@@ -1,0 +1,227 @@
+#+TITLE: A REPL and Language for Live Swarm Programming
+#+AUTHOR: Carlo Pinciroli
+#+OPTIONS: toc:nil
+
+* Motivation
+  :PROPERTIES:
+  :CUSTOM_ID: sec:motivation
+  :END:
+A REPL would be cool to make the robots do stuff interactively.
+
+* Ideas
+  :PROPERTIES:
+  :CUSTOM_ID: sec:ideas
+  :END:
+
+** Centralized vs. Decentralized
+   :PROPERTIES:
+   :CUSTOM_ID: sec:cvsd
+   :END:
+The REPL is inherently a centralized system. If we assume that all the robots
+are connected to the REPL, then we can do a number of useful things. If instead
+we assume the network to be inherently decentralized, then we can either treat
+it as an /ad hoc/ network (to make it /look/ centralized), or limit what can be
+done by the REPL (certain features require centralization). Let's go with the
+centralized assumption.
+
+** Contexts
+   :PROPERTIES:
+   :CUSTOM_ID: sec:contexts
+   :END:
+When live programming, we want to issue
+- Commands that must be executed /by/ a robot or a set of robots, e.g., pattern
+  formation, collective transport, etc.; and
+- Commands that must be executed /on/ a robot or a set of robots, e.g., collect
+  data, inspect the swarm state, etc.
+We refer to these two uses (/by/ vs. /on/ robots) as /context/. The general
+syntax for a command is
+: [context] <block>
+which, in grammar form, can be expressed as
+: command := context block | block
+where ~block~ indicates the code to be executed. Its grammar is defined as
+: block          := statement | { statement_list }
+: statement_list := <empty> | statement | statement statement_list
+The full specification of ~statement~ is reported later.
+
+By default, an empty ~context~ refers to /on/-commands. To express
+/by/-commands, we use the syntax
+: %(expression) <block>
+The choice of the character ~%~ is because it resembles a swarm split in two
+groups. In the following, we will talk of ~%~-expressions to refer to this
+syntax. It is important to note that a ~statement~ /can/ include a
+~command~. Therefore, it is possible to write code as follows:
+#+BEGIN_EXAMPLE
+statement1
+%(expression1) {
+  statement2
+  %(expression2) {
+    statement3
+  }
+}
+#+END_EXAMPLE
+In this example, ~statement1~ is executed by every robot (or on all robots);
+~statement2~ is executed by the robots for which ~expression1~ is true; and
+~statement3~ is executed by all the robots for which ~expression1~ and
+~expression2~ are true. It is important to notice that ~expression1~ and
+~expression2~ are evaluated at different times $t_1$ and $t_2 > t_1$,
+respectively. Therefore, ~statement3~ is executed on those robots for which
+~expression1~ was true at $t_1$ and, among them, those robots for which
+~expression2~ was true at $t_2$. Also, writing
+: %(expression1) %(expression2) <block>
+is semantically equivalent to
+: %(expression1 and expression2) <block>
+
+** ~%~-expressions
+   :PROPERTIES:
+   :CUSTOM_ID: sec:pexprs
+   :END:
+
+*** Basics
+    :PROPERTIES:
+    :CUSTOM_ID: sec:basics
+    :END:
+
+Using ~%~-expressions, we can indicate which robots must execute a certain
+command. The syntax of ~%~-expressions allows for the following predicates:
+- A regular expression on the IDs of the robots
+  : %(/regexp/)
+  The syntax of the regular expression follows the UNIX standard.
+- Being within a certain range of a location or of a specific robot:
+  : %(@(location, range)) 
+  : %(@(robot, range))
+  The disambiguation between the two expressions is done automatically,
+  depending on the type of the first variable.
+- Having a variable whose value matches a certain predicate:
+  : %(?(x >= 5))
+  The semantics here is that every robot checks for this condition, and the
+  robots for which the condition holds are the context of the block.
+
+*** Union, Intersection, Difference, Complement
+ The usual set operations for ~%~ expressions also hold:
+ : intersection: %(expr1) * %(expr2) = %(expr1 and expr2) = %(expr1) %(expr2)
+ : union:        %(expr1) + %(expr2) = %(expr1 or expr2)
+ : difference:   %(expr1) - %(expr2) = %(expr1 and not expr2)
+ : complement:   %(^expr)            = %(not expr)
+
+*** Storing ~%~-expressions as variables
+    :PROPERTIES:
+    :CUSTOM_ID: sec:storingpexpr
+    :END:
+ It is useful to store ~%~-expressions as variables, because this is a very
+ handy way to create teams of robots on-the-fly.
+
+ - Storing a swarm-wide ~%~-expression
+   : x = %(expression)
+   creates a list of robots for whom expression holds true at the moment of
+   creating the variable.
+
+ - Storing an already filtered expression
+   : x = %(expression1) %(expression2)
+   works as if one wrote
+   : x = %(expression1 and expression2)
+   : x = %(expression1) * %(expression2)
+   and follows the above meaning. However, one could also write
+   : x = %(expression1)
+   : y = x %(expression2)
+   This creates a variable ~y~ without changing the value of ~x~. The above
+   discussion on the timing at which ~x~ and ~y~ are evaluated still holds. In
+   the assignment of ~y~, the interpreter automatically verifies that ~x~ is
+   indeed a correct ~%~-expression.
+
+** Map/Reduce
+   :PROPERTIES:
+   :CUSTOM_ID: sec:mapreduce
+   :END:
+Mapping and reducing is usually done over lists of items. Now, lists can be also
+created using ~%~-expressions, so these should be supported by ~map~ and
+~reduce~. The syntax is
+: reduce <function> <list>
+and
+: map <function> <list>
+so combining these operations would look as follows:
+: reduce function2 map function1 %(expression)
+The ~map~ operation applies ~function1~ to all the robots, creating a new
+list. The elements of the new list and ~reduce~'d using ~function2~.
+
+** Managing the Neighbors of a Robot
+   :PROPERTIES:
+   :CUSTOM_ID: sec:neighbors
+   :END:
+Neighbor expressions follow a syntax that recalls the ~%~ notation as follows:
+: #(expression)
+which corresponds to the Buzz expression ~neighbors.filter(...)~.
+
+** Ambiguities
+   :PROPERTIES:
+   :CUSTOM_ID: sec:ambiguities
+   :END:
+So, if an ~%~-expression can be used to both express /context/ and /a list of
+robots/, can we run into ambiguities? For instance, what is this statement meant
+to do?
+: %(expression1) reduce function2 map function1 %(expression2)
+More specifically, the question here is: the evaluation of ~%(expression2)~
+should be done within the context of ~%(expression1)~, or not? And what about
+this case:
+: x = %(expression2)
+: %(expression1) reduce function2 map function1 x
+In this case, ~%(expression2)~ is evaluated before ~%(expression1)~, so in
+theory it could contain robots that are not in ~%(expression1)~. In both
+examples seen so far, the behavior should be consistent, but which behavior is
+correct?
+
+To understand how to get to the answer, we can reason on what it means to have
+an ~%~-expression as an operand. Evaluating these expressions is easy to do from
+a centralized standpoint --- the REPL can, in principle, collect all the
+necessary information. However, if the code is meant to be executed in a
+decentralized manner, the statements seen above might prove difficult to
+execute, because no robot (in general) has all the necessary information to
+evaluate ~%~-expressions globally. An expression such as
+: %(expression1) reduce function2 map function1 %(expression2)
+might (sometimes) be executable also in a decentralized manner if we say that it
+means the following: "Take the robots for which ~expression1~ holds. Then, among
+those, take the robots for which ~expression2~ holds. Make a list of
+those. Apply ~function1~ to all of those robots. Combine the information and
+return the result on the REPL. The alternative approach would be that we first
+evaluate ~expression2~ globally, apply ~function1~, ~reduce~ the list returned,
+... and there would be no real role for ~%(expression1)~. So the first
+interpretation seems to be the correct one, and it might be the one that can
+also be executed in a decentralized manner most of the times. I don't feel
+comfortable saying that it can /always/ be executed in a decentralized manner,
+though.
+
+From this perspective, the ~map/reduce~ mechanism seems to be sufficient to
+express most of what we want. In fact, saying
+: map <function> <list>
+seems analogous to saying
+: %(expression) <block>
+So why having two different ways to say the same thing, syntactic sugar apart?
+
+That's not completely correct. The syntax
+: %(expression) <block>
+follows the logic "who does what", where "who" is ~%(expression)~, and "does
+what" is ~block~. We're not expecting an explicit value as a return statement,
+so it is more fit for /by/-commands as discussed in Sec.[[#sec:contexts]]. On
+the other hand, writing
+: map <function> <list>
+has the explicit form of an /on/-command, and as such it returns data that is
+mostly useful in the REPL itself rather than on the individual robots.
+
+** Basic Types
+   :PROPERTIES:
+   :CUSTOM_ID: sec:basic_types
+   :END:
+We need to define the basic types of the language. The usual ones apply:
+~integer~, ~float~, ~char~, ~list~, ~tuple~. Using ~list~ and ~tuple~, one can
+build a dictionary and more complex data structures; using ~list~ and ~char~,
+one can build strings. These basic types are not sufficient, though, for our
+language. We need to also add ~robot~ as a basic type, so ~%~-expressions have
+~list~'s of ~robot~'s to chew.
+
+** Environment
+   :PROPERTIES:
+   :CUSTOM_ID: sec:environment
+   :END:
+The inspiration for the general environment is IRC/Slack. Each message is a
+command. Each "channel" is mapped to a certain view of the swarm. For instance,
+a channel could be a context, or a specific type of data that we want monitored
+over time.
