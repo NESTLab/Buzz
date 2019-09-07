@@ -1,8 +1,4 @@
 #include "buzz_qt_statetree_item.h"
-#include <cstdio>
-
-/****************************************/
-/****************************************/
 
 CBuzzQTStateTreeItem::CBuzzQTStateTreeItem(CBuzzQTStateTreeItem* pc_parent) :
    m_pcParent(pc_parent) {}
@@ -63,12 +59,19 @@ size_t CBuzzQTStateTreeItem::GetNumChildren() const {
 bool ItemLessThan(const CBuzzQTStateTreeItem* pc_i1,
                   const CBuzzQTStateTreeItem* pc_i2) {
    if(pc_i1->GetData(0).type() == QVariant::Double &&
-      pc_i2->GetData(0).type() == QVariant::Double) {
+      pc_i2->GetData(0).type() == QVariant::Double)
       return pc_i1->GetData(0).toDouble() < pc_i2->GetData(0).toDouble();
-   }
-   else {
-      return pc_i1->GetData(0).toString().toLower() < pc_i2->GetData(0).toString().toLower();
-   }
+   else if(pc_i1->GetData(0).type() == QVariant::Double &&
+           pc_i2->GetData(0).type() == QVariant::Int)
+      return pc_i1->GetData(0).toDouble() < pc_i2->GetData(0).toInt();
+   else if(pc_i1->GetData(0).type() == QVariant::Int &&
+           pc_i2->GetData(0).type() == QVariant::Double)
+      return pc_i1->GetData(0).toInt() < pc_i2->GetData(0).toDouble();
+   else if(pc_i1->GetData(0).type() == QVariant::Int &&
+           pc_i2->GetData(0).type() == QVariant::Int)
+      return pc_i1->GetData(0).toInt() < pc_i2->GetData(0).toInt();
+   else
+      return pc_i1->GetData(0).toString() < pc_i2->GetData(0).toString();
 }
 
 void CBuzzQTStateTreeItem::SortChildren() {
@@ -89,12 +92,11 @@ QVariant CBuzzQTStateTreeItem::GetData(int n_col) const {
 /****************************************/
 
 int CBuzzQTStateTreeItem::GetRow() {
-   if(m_pcParent != NULL) {
-      return m_pcParent->m_listChildren.indexOf(const_cast<CBuzzQTStateTreeItem*>(this));
-   }
-   else {
+   if(m_pcParent != NULL)
+      return m_pcParent->m_listChildren.indexOf(
+         const_cast<CBuzzQTStateTreeItem*>(this));
+   else
       return 0;
-   }
 }
 
 /****************************************/
