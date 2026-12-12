@@ -1,0 +1,5 @@
+# Reading outside of a matrix is an error
+#@ xfail M4 GSL aborts the process
+m = mat.zero(2, 2)
+log(mat.get(m, 5, 5))
+#> /ERROR /

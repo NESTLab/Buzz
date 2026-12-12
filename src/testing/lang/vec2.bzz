@@ -1,0 +1,5 @@
+include "include/vec2.bzz"
+a = math.vec2.new(3.0, 4.0)
+b = math.vec2.add(a, math.vec2.new(1.0, 1.0))
+log(math.vec2.length(a), " ", b.x, " ", b.y)
+#> 5.000000 4.000000 5.000000

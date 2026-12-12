@@ -1,0 +1,8 @@
+# A robot that says more than it can send must not collect messages forever
+#@ sim -n 2 -s 200 -b 100 -S
+#@ xfail M5 the queue has no limit
+function step() {
+  var i = 0
+  while(i < 20) { neighbors.broadcast("t", i) i = i + 1 }
+}
+#> /longest queue \d{1,3},/

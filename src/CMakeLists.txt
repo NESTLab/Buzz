@@ -70,6 +70,11 @@ include(${CMAKE_SOURCE_DIR}/cmake/BuzzBuildChecks.cmake)
 include(${CMAKE_SOURCE_DIR}/cmake/BuzzPackaging.cmake)
 
 #
+# Tests: run "ctest" in the build directory
+#
+enable_testing()
+
+#
 # Compile stuff
 #
 add_subdirectory(buzz)

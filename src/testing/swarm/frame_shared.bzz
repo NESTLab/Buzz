@@ -1,0 +1,13 @@
+# Robots facing random directions agree on a coordinate frame
+#@ sim -n 49 -s 80 -l 0.3
+#@ count
+include "frame.bzz"
+function init() { frame_init() }
+function step() { nbr_step() frame_step() }
+function check() {
+  # The distance from the leader does not depend on the frame
+  var err = math.abs(math.sqrt(frame.x^2 + frame.y^2) - math.sqrt(sim.x^2 + sim.y^2))
+  if(err < 0.1) log("ok")
+  else log("error ", err)
+}
+#> 49x ok

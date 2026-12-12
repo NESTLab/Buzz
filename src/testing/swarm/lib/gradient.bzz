@@ -1,0 +1,16 @@
+# Distance from the closest source, along the network
+include "nbr.bzz"
+GRADIENT_MAX = 5000.0
+
+function gradient_new(topic) {
+  nbr_listen(topic)
+  return { .topic = topic, .value = GRADIENT_MAX }
+}
+
+function gradient_step(g, source) {
+  if(source) g.value = 0.0
+  else g.value = nbr_fold(g.topic, function(rid, v, best, n) {
+    return math.min(best, v + n.distance)
+  }, GRADIENT_MAX)
+  neighbors.broadcast(g.topic, g.value)
+}

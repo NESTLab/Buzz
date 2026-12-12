@@ -1,0 +1,24 @@
+# D1: closures share the variables of their parent
+#@ xfail M3 closures get a copy
+function f() {
+  var n = 0
+  foreach({ .a = 1, .b = 2 }, function(k, v) { n = n + v })
+  log(n)
+}
+f()
+function g() {
+  var fact = function(n) { if(n < 2) return 1 return n * fact(n - 1) }
+  log(fact(5))
+}
+g()
+function counter() {
+  var n = 0
+  return { .up = function() { n = n + 1 }, .get = function() { return n } }
+}
+c = counter()
+c.up()
+c.up()
+log(c.get())
+#> 3
+#> 120
+#> 2

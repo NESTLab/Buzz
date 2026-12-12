@@ -1,0 +1,21 @@
+# Totals over the whole swarm, known by every robot: partial sums go up the
+# leader tree, the total comes back down.
+include "leader.bzz"
+
+function crowd_new(topic) {
+  nbr_listen(topic)
+  return { .topic = topic, .mine = 0, .total = 0 }
+}
+
+function crowd_step(c) {
+  var sum = nbr_fold(c.topic, function(rid, v, acc) {
+    if(v.up == id) return acc + v.sum
+    return acc
+  }, c.mine)
+  if(leader.up == id) c.total = sum
+  else c.total = nbr_fold(c.topic, function(rid, v, acc) {
+    if(rid == leader.up) return v.total
+    return acc
+  }, c.total)
+  neighbors.broadcast(c.topic, { .up = leader.up, .sum = sum, .total = c.total })
+}

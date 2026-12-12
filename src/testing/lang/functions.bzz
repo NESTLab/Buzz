@@ -1,0 +1,12 @@
+function none() { }
+function early(x) { if(x > 0) { return "positive" } return "other" }
+function many(a, b, c, d) { var e = a + b var f = c + d return e * f }
+log(none())
+log(early(1), " ", early(-1))
+log(many(1, 2, 3, 4))
+function scope() { var hidden = 1 visible = 2 return hidden }
+log(scope(), " ", hidden, " ", visible)
+#> [nil]
+#> positive other
+#> 21
+#> 1 [nil] 2

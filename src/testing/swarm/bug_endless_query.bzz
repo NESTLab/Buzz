@@ -1,0 +1,7 @@
+# Asking once for a key that nobody has must not keep the network busy. The last
+# messages are handled in step 2 or 3, so nothing is sent after step 10.
+#@ sim -n 2 -s 200 -S
+#@ xfail M5 two robots ask each other forever
+s = stigmergy.create(1)
+function step() { if(id == 0 and sim.step == 1) s.get("nobody") }
+#> /^0\.[0-2] bytes per robot per step/

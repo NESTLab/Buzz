@@ -1,0 +1,15 @@
+i = 0
+while(i < 3) { if(i == 1) log("one") else log("not one") i = i + 1 }
+for(j = 0, j < 3, j = j + 1) log(j)
+if(nil) log("wrong") else if(1) log("else if")
+if("") log("the empty string is true")
+if({}) log("the empty table is true")
+#> not one
+#> one
+#> not one
+#> 0
+#> 1
+#> 2
+#> else if
+#> the empty string is true
+#> the empty table is true

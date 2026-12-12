@@ -1,0 +1,27 @@
+# Remembers the last value and position of each neighbor, per topic.
+# A neighbor is forgotten after NBR_TTL silent steps: with 30% packet loss, 5
+# steps are too few and 10 are enough (see doc/rewrite-plan.md, D11).
+NBR_TTL = 10
+nbr = { .vals = {}, .now = 0 }
+
+function nbr_listen(topic) {
+  nbr.vals[topic] = {}
+  neighbors.listen(topic, function(vid, value, rid) {
+    var e = { .v = value, .t = nbr.now }
+    var n = neighbors.get(rid)
+    if(n != nil) { e.distance = n.distance e.azimuth = n.azimuth }
+    nbr.vals[vid][rid] = e
+  })
+}
+
+# f(robot id, value, accumulator, neighbor) -> accumulator
+function nbr_fold(topic, f, acc) {
+  var r = { .acc = acc }
+  foreach(nbr.vals[topic], function(rid, e) {
+    if(nbr.now - e.t < NBR_TTL) r.acc = f(rid, e.v, r.acc, e)
+  })
+  return r.acc
+}
+
+# To be called at the beginning of step()
+function nbr_step() { nbr.now = nbr.now + 1 }

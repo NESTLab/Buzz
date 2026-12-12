@@ -1,0 +1,7 @@
+# The Cholesky factor of a matrix that has none
+#@ xfail M4 GSL aborts the process
+m = mat.new(2, 2)
+mat.set(m, 0, 0, 1.0) mat.set(m, 0, 1, 2.0)
+mat.set(m, 1, 0, 2.0) mat.set(m, 1, 1, 1.0)
+c = mat.chol(m)
+#> /ERROR /

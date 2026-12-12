@@ -1,0 +1,10 @@
+log(string.length("hello"), " ", string.sub("hello", 1, 3), " ", string.sub("hello", 2))
+log(string.concat("a", "b", "c"))
+log(string.toint("42") + 1, " ", string.tofloat("2.5") * 2)
+log(string.concat("n", string.tostring(12)))
+if("abc" == "abc" and "abc" != "abd" and "abc" < "abd") log("ok")
+#> 5 el llo
+#> abc
+#> 43 5.000000
+#> n12
+#> ok

@@ -1,0 +1,10 @@
+# 40,000 small tables, as vector math makes them
+function run() {
+  var k = 0
+  while(k < 20000) {
+    var a = { .x = 1.0, .y = 2.0 }
+    var b = { .x = a.x * 0.5 + a.y, .y = a.y - a.x }
+    k = k + 1
+  }
+}
+run()

@@ -1,0 +1,12 @@
+# Values of every type survive the trip
+#@ sim -n 2 -s 3 -y line
+function init() {
+  neighbors.listen("v", function(topic, v, rid) {
+    log(topic, " from ", rid, ": ", v.i, " ", v.f, " ", v.s, " ", v.t.n, " ", v.none)
+  })
+}
+function step() {
+  if(id == 0 and sim.step == 1)
+    neighbors.broadcast("v", { .i = -5, .f = 2.5, .s = "text", .t = { .n = 7 } })
+}
+#> [1] v from 0: -5 2.500000 text 7 [nil]

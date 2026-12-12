@@ -1,0 +1,18 @@
+# Script for test_capi.c
+s = stigmergy.create(1)
+w = swarm.create(1)
+function init() { w.join() return 0 }
+function step() { steps = (steps and 1) * steps_so_far() + 1 }
+function steps_so_far() { if(steps == nil) return 0 return steps }
+function destroy() { destroyed = 1 }
+function add(a, b) { return a + b }
+function use_hooks() {
+  return twice(21) + module.half(8.0)
+}
+function bad_argument() { twice("text") }
+function make_table() { return { .n = 5, .name = "five", .inner = { .x = 1.5 } } }
+function listen() { neighbors.listen("topic", function(vid, v, rid) { heard = v.n from = rid }) }
+function talk() { neighbors.broadcast("topic", { .n = 77 }) s.put("key", "value") }
+function read_stigmergy() { return s.get("key") }
+function neighbor_distance(rid) { return neighbors.get(rid).distance }
+function random() { return math.rng.uniform(1000000) }

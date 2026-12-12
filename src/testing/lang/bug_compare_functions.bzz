@@ -1,0 +1,12 @@
+# Functions can be compared
+#@ xfail M3 the VM aborts
+f = function() { return 1 }
+g = function() { return 2 }
+if(f == g) log("wrong") else log("different")
+if(f == f) log("same")
+if(f == "a") log("wrong") else log("different")
+if(f != nil) log("not nil")
+#> different
+#> same
+#> different
+#> not nil

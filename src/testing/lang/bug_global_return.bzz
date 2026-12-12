@@ -1,0 +1,6 @@
+# return outside of a function is a syntax error
+#@ compile-error
+#@ xfail M1 it compiles, then crashes the VM
+log("x")
+return
+log("y")

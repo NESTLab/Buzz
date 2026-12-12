@@ -1,0 +1,31 @@
+name: tests
+
+on:
+  push:
+    branches: [master, buzz2]
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        sanitize: ["OFF", "ON"]
+    runs-on: ${{ matrix.os }}
+    name: ${{ matrix.os }}, sanitizers ${{ matrix.sanitize }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install GSL (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libgsl-dev
+      - name: Install GSL (macOS)
+        if: runner.os == 'macOS'
+        run: brew install gsl
+      - name: Build
+        run: |
+          cmake -S src -B build -DCMAKE_BUILD_TYPE=Release \
+            -DBUZZ_SYMLINK_CMAKE_SCRIPTS=OFF -DBUZZ_SANITIZE=${{ matrix.sanitize }}
+          cmake --build build -j4
+      - name: Test
+        run: ctest --test-dir build -j4 --output-on-failure

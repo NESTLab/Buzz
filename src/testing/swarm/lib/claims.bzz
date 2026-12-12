@@ -1,0 +1,44 @@
+# Who does what: every robot claims one thing from a list, the cheapest for it.
+# The lowest cost wins. Claims evaporate, so dead robots free theirs.
+include "nbr.bzz"
+CLAIM_TTL = 120
+
+function claims_new(vsid) {
+  var c = { .vs = stigmergy.create(vsid), .mine = nil, .cost = 0.0, .seen = {} }
+  c.vs.onconflict(function(k, l, r) {
+    if(l.data.cost < r.data.cost) return l
+    if(l.data.cost > r.data.cost) return r
+    if(l.robot < r.robot) return l
+    return r
+  })
+  return c
+}
+
+# costs: table thing -> cost for this robot
+function claims_step(c, costs) {
+  # Valid claims: those that changed recently
+  var owner = {}
+  c.vs.foreach(function(k, v, rid) {
+    if(c.seen[k] == nil) c.seen[k] = { .beat = -1 }
+    if(c.seen[k].beat != v.beat) c.seen[k] = { .beat = v.beat, .t = nbr.now }
+    if(nbr.now - c.seen[k].t < CLAIM_TTL) owner[k] = v
+  })
+  # Keep what I have, refreshing it now and then
+  if(c.mine != nil) if(owner[c.mine] != nil) if(owner[c.mine].robot == id) {
+    if((nbr.now + id) % (CLAIM_TTL / 4) == 0)
+      c.vs.put(c.mine, { .robot = id, .cost = c.cost, .beat = nbr.now })
+    return c.mine
+  }
+  # Claim the cheapest thing that is free, or for which I am better
+  var best = { .k = nil, .cost = 1000000000.0 }
+  foreach(costs, function(k, cost) {
+    if(cost < best.cost) {
+      if(owner[k] == nil) { best.k = k best.cost = cost }
+      else if(cost < owner[k].cost) { best.k = k best.cost = cost }
+    }
+  })
+  c.mine = best.k
+  c.cost = best.cost
+  if(best.k != nil) c.vs.put(best.k, { .robot = id, .cost = best.cost, .beat = nbr.now })
+  return c.mine
+}

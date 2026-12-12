@@ -1,0 +1,13 @@
+# A deleted key does not count
+#@ sim -n 2 -s 8
+#@ count
+#@ xfail M5 robots that hear about the deletion still count the key
+s = stigmergy.create(1)
+function step() {
+  if(id == 0) {
+    if(sim.step == 1) s.put("k", 1)
+    if(sim.step == 4) s.put("k", nil)
+  }
+}
+function check() { log(s.size()) }
+#> 2x 0

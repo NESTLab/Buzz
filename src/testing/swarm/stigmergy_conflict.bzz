@@ -1,0 +1,10 @@
+# Two robots write the same key at the same time: everybody ends up with one value
+#@ sim -n 9 -s 30
+#@ count
+s = stigmergy.create(1)
+function init() {
+  s.onconflict(function(k, l, r) { if(l.data > r.data) return l return r })
+}
+function step() { if(sim.step == 1) if(id == 0 or id == 8) s.put("k", id + 100) }
+function check() { log(s.get("k")) }
+#> 9x 108

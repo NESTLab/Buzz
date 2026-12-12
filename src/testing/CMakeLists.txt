@@ -1,7 +1,6 @@
 #
 # Test programs
 #
-enable_testing()
 
 add_executable(test_layer1 test_layer1.c ../buzz/buzzutils.c)
 target_link_libraries(test_layer1 buzz)
@@ -62,6 +61,16 @@ target_link_libraries(testbuzzstrman buzz)
 
 add_executable(testcallclosure testcallclosure.c)
 target_link_libraries(testcallclosure buzz)
+
+foreach(_test darray dict set strman)
+  add_test(NAME capi/${_test} COMMAND testbuzz${_test})
+endforeach(_test)
+
+#
+# Multi-robot simulator, for tests
+#
+add_executable(bzzsim sim/bzzsim.c)
+target_link_libraries(bzzsim buzz buzzdbg)
 
 if(ARGOS_FOUND)
   if(ARGOS_BUILD_FOR STREQUAL "simulator")
@@ -144,4 +153,67 @@ if(NOT CMAKE_CROSSCOMPILING)
     ${CMAKE_CURRENT_BINARY_DIR}/testkalman.bo
     ${CMAKE_CURRENT_BINARY_DIR}/testkalman.bdb)
   set_tests_properties(kalman PROPERTIES FAIL_REGULAR_EXPRESSION "\\[FAIL\\]")
+
+  #
+  # Tests of the C API
+  #
+  add_executable(test_capi test_capi.c)
+  target_link_libraries(test_capi buzz buzzdbg)
+  _buzz_make_test(test_capi.bzz)
+  add_test(NAME capi/robots
+    COMMAND test_capi
+    ${CMAKE_CURRENT_BINARY_DIR}/test_capi.bo
+    ${CMAKE_CURRENT_BINARY_DIR}/test_capi.bdb)
+
+  #
+  # Script tests: see runtest.py for the format of the files.
+  # Names of tests: lang/<script> and swarm/<script>
+  #
+  find_program(BUZZ_PYTHON3 python3)
+  if(BUZZ_PYTHON3)
+    set(_tools
+      --bzzparse $<TARGET_FILE:bzzparse>
+      --bzzasm $<TARGET_FILE:bzzasm>)
+    set(_sanitized "")
+    if(BUZZ_SANITIZE)
+      set(_sanitized --sanitized)
+    endif(BUZZ_SANITIZE)
+    file(GLOB _scripts RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} lang/*.bzz swarm/*.bzz)
+    if(BUZZ_SANITIZE)
+      # This one takes a minute without sanitizers, and more than ten with them
+      list(REMOVE_ITEM _scripts swarm/shape_buzz.bzz)
+    endif(BUZZ_SANITIZE)
+    foreach(_script ${_scripts})
+      string(REPLACE ".bzz" "" _name ${_script})
+      add_test(NAME ${_name}
+        COMMAND ${BUZZ_PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/runtest.py
+        ${_tools} --bzzsim $<TARGET_FILE:bzzsim>
+        -I ${CMAKE_SOURCE_DIR} ${_sanitized}
+        ${CMAKE_CURRENT_SOURCE_DIR}/${_script})
+    endforeach(_script)
+
+    #
+    # Fuzzers. The number of inputs is small, to keep the tests fast: to look for
+    # bugs, run the same programs with more iterations and other seeds.
+    #
+    set(_knownbug ${BUZZ_PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/knownbug.py)
+    file(GLOB _scripts lang/*.bzz)
+    add_test(NAME fuzz/scripts
+      COMMAND ${_knownbug} "M1 the parser crashes"
+      ${BUZZ_PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/fuzz_files.py
+      --what script ${_tools} -I ${CMAKE_SOURCE_DIR} -n 200 ${_scripts})
+    add_test(NAME fuzz/bytecode
+      COMMAND ${_knownbug} "M3 bytecode is not checked"
+      ${BUZZ_PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/fuzz_files.py
+      --what bytecode ${_tools} --bzzsim $<TARGET_FILE:bzzsim> -I ${CMAKE_SOURCE_DIR} -n 200
+      ${CMAKE_CURRENT_SOURCE_DIR}/lang/tables.bzz
+      ${CMAKE_CURRENT_SOURCE_DIR}/lang/closures.bzz
+      ${CMAKE_CURRENT_SOURCE_DIR}/lang/operators.bzz)
+    add_executable(fuzz_messages fuzz/fuzz_messages.c)
+    target_link_libraries(fuzz_messages buzz)
+    _buzz_make_test(fuzz_messages.bzz)
+    add_test(NAME fuzz/messages
+      COMMAND ${_knownbug} "M5 messages are not checked"
+      $<TARGET_FILE:fuzz_messages> ${CMAKE_CURRENT_BINARY_DIR}/fuzz_messages.bo 1 2000)
+  endif(BUZZ_PYTHON3)
 endif(NOT CMAKE_CROSSCOMPILING)

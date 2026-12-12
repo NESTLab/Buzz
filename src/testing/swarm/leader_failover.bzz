@@ -1,0 +1,12 @@
+# The swarm agrees on a leader, and on another one when the leader dies
+#@ sim -n 49 -s 200 -l 0.3 -k 0@50
+#@ count
+include "leader.bzz"
+function init() { leader_init() }
+function step() {
+  nbr_step()
+  leader_step()
+  if(sim.step == 45) before = leader.id
+}
+function check() { log("leader was ", before, ", is ", leader.id) }
+#> 48x leader was 0, is 1

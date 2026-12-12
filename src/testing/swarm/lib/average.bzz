@@ -1,0 +1,11 @@
+# Average of a value over the swarm, without a leader
+include "nbr.bzz"
+
+function average_new(topic, v) { nbr_listen(topic) return { .topic = topic, .v = v } }
+
+function average_step(a) {
+  a.v = a.v + nbr_fold(a.topic, function(rid, v, acc) {
+    return acc + 0.1 * (v - a.v)
+  }, 0.0)
+  neighbors.broadcast(a.topic, a.v)
+}

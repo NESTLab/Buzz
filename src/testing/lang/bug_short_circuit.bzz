@@ -1,0 +1,9 @@
+# and/or evaluate the right side only when it matters
+#@ xfail M1 both sides are always evaluated
+x = nil
+if(x != nil and x.foo == 1) log("wrong") else log("ok")
+function called() { log("called") return 1 }
+if(1 or called()) log("ok")
+if(0 and called()) log("wrong")
+#> ok
+#> ok

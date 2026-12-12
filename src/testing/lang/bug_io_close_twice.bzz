@@ -1,0 +1,6 @@
+# Closing a file twice is an error
+#@ xfail M4 the C library frees the file twice
+f = io.fopen("/dev/null", "w")
+io.fclose(f)
+io.fclose(f)
+#> /ERROR .*closed/

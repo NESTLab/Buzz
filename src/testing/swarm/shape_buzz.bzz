@@ -1,0 +1,27 @@
+# The demo in doc/rewrite-plan.md: 42 robots spell BUZZ, three die, three spares
+# take over. To draw it, add "-t file.csv" to the options of bzzsim.
+#@ sim -n 42 -s 1000 -p 60 -r 200 -l 0.2 -b 1000 -k 5@250 -k 6@250 -k 7@250
+#@ count
+#@ timeout 600
+include "shape.bzz"
+function init() {
+  s = shape_new(shape_points({ .0 = "##..#.#.###.###",
+                               .1 = "#.#.#.#...#...#",
+                               .2 = "##..#.#..#...#.",
+                               .3 = "#.#.#.#.#...#..",
+                               .4 = "##..###.###.###" }, 60.0))
+  in_place = crowd_new("in_place")
+}
+function step() {
+  nbr_step()
+  shape_step(s)
+  in_place.mine = 0
+  if(s.mine != nil) {
+    var p = s.pts[s.mine]
+    if((p.x - frame.x)^2 + (p.y - frame.y)^2 < 1.0) in_place.mine = 1
+  }
+  crowd_step(in_place)
+}
+include "crowd.bzz"
+function check() { log("robots in place: ", in_place.total) }
+#> 39x robots in place: 39

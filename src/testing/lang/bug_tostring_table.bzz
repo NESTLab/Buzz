@@ -1,0 +1,4 @@
+# string.tostring of a table is a readable string
+#@ xfail M4 it is "0.000000"
+log(string.tostring({ .a = 1 }))
+#> [table with 1 elems]

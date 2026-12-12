@@ -1,0 +1,16 @@
+# A key that was deleted can be written again
+#@ sim -n 2 -s 12 -d 2
+#@ count
+#@ xfail M5 the new value is older than the deleted one, so neighbors ignore it
+s = stigmergy.create(1)
+function step() {
+  if(id == 0) {
+    if(sim.step == 1) s.put("k", 1)
+    if(sim.step == 2) s.put("k", 2)
+    if(sim.step == 3) s.put("k", 3)
+    if(sim.step == 7) s.put("k", nil)
+    if(sim.step == 7) s.put("k", 20)
+  }
+}
+function check() { log(s.get("k")) }
+#> 2x 20

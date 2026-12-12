@@ -1,0 +1,29 @@
+# Robots take places in a shape; a spare replaces one that dies
+#@ sim -n 10 -s 500 -p 60 -r 200 -l 0.2 -b 1000 -k 4@150
+#@ count
+#@ timeout 120
+include "shape.bzz"
+function init() {
+  s = shape_new(shape_points({ .0 = "###",
+                               .1 = "#..",
+                               .2 = "###",
+                               .3 = "..#" }, 60.0))
+}
+function step() { nbr_step() shape_step(s) }
+function check() {
+  if(s.mine == nil) log("spare")
+  else {
+    var p = s.pts[s.mine]
+    if((p.x - frame.x)^2 + (p.y - frame.y)^2 < 1.0) log("in place ", s.mine)
+    else log("not in place")
+  }
+}
+#> 1x in place 0
+#> 1x in place 1
+#> 1x in place 2
+#> 1x in place 3
+#> 1x in place 4
+#> 1x in place 5
+#> 1x in place 6
+#> 1x in place 7
+#> 1x spare

@@ -1,0 +1,7 @@
+# An error stops the script and says what went wrong
+log("before")
+x = nil
+y = x.field
+log("after")
+#> before
+#> /ERROR .*nil/

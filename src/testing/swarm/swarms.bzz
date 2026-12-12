@@ -1,0 +1,15 @@
+# Robots know who is in which swarm
+#@ sim -n 4 -s 15 -r 1000
+even = swarm.create(1)
+function init() {
+  even.select(id % 2 == 0)
+  odd = even.others(2)
+}
+function check() {
+  even.exec(function() { log("even ", neighbors.kin().count(), " ", neighbors.nonkin().count()) })
+  odd.exec(function() { log("odd ", neighbors.kin().count(), " ", neighbors.nonkin().count()) })
+}
+#> [0] even 1 2
+#> [1] odd 1 2
+#> [2] even 1 2
+#> [3] odd 1 2

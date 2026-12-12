@@ -1,0 +1,15 @@
+# A key can be written any number of times
+#@ sim -n 2 -s 1005 -b 2000
+#@ count
+#@ timeout 120
+#@ xfail M5 timestamps restart from 0 after 65535 writes
+s = stigmergy.create(1)
+n = 0
+function step() {
+  if(id == 0 and sim.step <= 1000) {
+    var i = 0
+    while(i < 70) { n = n + 1 s.put("k", n) i = i + 1 }
+  }
+}
+function check() { log(s.get("k")) }
+#> 2x 70000

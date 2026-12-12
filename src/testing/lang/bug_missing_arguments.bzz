@@ -1,0 +1,10 @@
+# Missing arguments are nil
+#@ xfail M3 local variables take their place, and the VM may crash
+function f(a, b) {
+  var c = 1
+  if(b == nil) log("b is nil, c is ", c)
+}
+f(1)
+f()
+#> b is nil, c is 1
+#> b is nil, c is 1

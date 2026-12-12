@@ -1,0 +1,13 @@
+# Every robot knows how many robots there are, also after two of them die
+#@ sim -n 49 -s 200 -l 0.3 -k 10@70 -k 20@70
+#@ count
+include "crowd.bzz"
+function init() { leader_init() robots = crowd_new("robots") robots.mine = 1 }
+function step() {
+  nbr_step()
+  leader_step()
+  crowd_step(robots)
+  if(sim.step == 60) before = robots.total
+}
+function check() { log("we were ", before, ", we are ", robots.total) }
+#> 47x we were 49, we are 47

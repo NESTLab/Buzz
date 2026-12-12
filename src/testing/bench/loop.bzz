@@ -1,0 +1,8 @@
+# A loop with local variables: 1 million iterations
+function run() {
+  var i = 0
+  var s = 0
+  while(i < 1000000) { s = s + i % 7 i = i + 1 }
+  return s
+}
+run()

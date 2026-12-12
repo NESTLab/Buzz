@@ -1,0 +1,24 @@
+# Robots with a noisy opinion on three sites all choose the best one (1)
+#@ sim -n 49 -s 1500 -l 0.2
+#@ count
+#@ timeout 60
+include "nbr.bzz"
+QUALITY = { .0 = 0.6, .1 = 0.9, .2 = 0.5 }
+function init() { nbr_listen("vote") opinion = id % 3 }
+function step() {
+  nbr_step()
+  var q = QUALITY[opinion] + math.rng.gaussian(0.1)
+  if(math.rng.uniform(20) == 0) {
+    var sum = nbr_fold("vote", function(rid, v, acc) {
+      if(acc[v.o] == nil) acc[v.o] = 0.0
+      acc[v.o] = acc[v.o] + v.q
+      return acc
+    }, {})
+    if(sum[opinion] == nil) sum[opinion] = 0.0
+    sum[opinion] = sum[opinion] + q
+    foreach(sum, function(o, total) { if(total > sum[opinion]) opinion = o })
+  }
+  neighbors.broadcast("vote", { .o = opinion, .q = q })
+}
+function check() { log("site ", opinion) }
+#> 49x site 1

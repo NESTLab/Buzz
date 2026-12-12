@@ -1,0 +1,4 @@
+# A matrix with a negative size is an error
+#@ xfail M4 GSL aborts the process
+m = mat.zero(-1, 2)
+#> /ERROR /

@@ -1,0 +1,12 @@
+# A parameter hides a variable of the enclosing function with the same name
+#@ xfail M1 the lambda reads the variable of its parent
+function outer(x) { var f = function(x) { return x * 2 } return f(10) }
+log(outer(1))
+function nested() {
+  foreach({ .a = { .p = 1 } }, function(k, v) {
+    foreach(v, function(k, v) { log(k, " ", v) })
+  })
+}
+nested()
+#> 20
+#> p 1

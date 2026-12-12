@@ -1,0 +1,17 @@
+# The gradient follows the source when it jumps to the opposite corner. On an 8-connected
+# grid the path is at most 1.0824 times the straight line.
+#@ sim -n 49 -s 150 -l 0.3
+#@ count
+include "gradient.bzz"
+function init() { g = gradient_new("g") }
+function right(x, y) {
+  var d = math.sqrt((sim.x - x)^2 + (sim.y - y)^2)
+  return g.value >= d - 0.1 and g.value <= 1.083 * d + 0.1
+}
+function step() {
+  nbr_step()
+  gradient_step(g, (id == 0 and sim.step < 75) or (id == 48 and sim.step >= 75))
+  if(sim.step == 74) before = right(0.0, 0.0)
+}
+function check() { log(before, " ", right(600.0, 600.0)) }
+#> 49x 1 1

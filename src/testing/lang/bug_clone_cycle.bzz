@@ -1,0 +1,8 @@
+# Cloning a table that contains itself
+#@ xfail M3 the C stack overflows
+t = { .n = 1 }
+t.me = t
+u = clone(t)
+u.me.n = 2
+log(t.n, " ", u.n)
+#> 1 2

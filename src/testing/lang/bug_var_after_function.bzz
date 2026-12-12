@@ -1,0 +1,6 @@
+# A variable with the name of an existing function
+#@ xfail-sanitized M1 the parser uses freed memory
+function foo() { return 1 }
+var foo
+log("ok")
+#> ok

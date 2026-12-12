@@ -1,0 +1,3 @@
+if(runs == nil) runs = 0
+runs = runs + 1
+log("common, run ", runs)

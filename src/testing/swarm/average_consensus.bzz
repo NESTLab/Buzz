@@ -1,0 +1,12 @@
+# Robots agree on the average of their ids without a leader. The exact value is 24;
+# lost packets move it a bit.
+#@ sim -n 49 -s 400 -l 0.3
+#@ count
+include "average.bzz"
+function init() { a = average_new("a", 1.0 * id) }
+function step() { nbr_step() average_step(a) }
+function check() {
+  if(a.v > 23.5 and a.v < 24.5) log("ok")
+  else log(a.v)
+}
+#> 49x ok

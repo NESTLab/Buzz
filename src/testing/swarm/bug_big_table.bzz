@@ -1,0 +1,19 @@
+# A table with more than 255 elements
+#@ sim -n 2 -s 3 -b 10000
+#@ xfail M5 the number of elements is sent in one byte
+function init() {
+  neighbors.listen("t", function(vid, v, rid) {
+    wrong = 0
+    foreach(v, function(k, x) { if(x != k) wrong = wrong + 1 })
+    log(size(v), " elements, ", wrong, " wrong")
+  })
+}
+function step() {
+  if(id == 0 and sim.step == 1) {
+    var t = {}
+    var i = 0
+    while(i < 300) { t[i] = i i = i + 1 }
+    neighbors.broadcast("t", t)
+  }
+}
+#> [1] 300 elements, 0 wrong

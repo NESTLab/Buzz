@@ -1,0 +1,5 @@
+# A script that ends with a name is a syntax error, not a crash
+#@ compile-error
+#@ xfail M1 the parser crashes
+f = function() { return 1 }
+f

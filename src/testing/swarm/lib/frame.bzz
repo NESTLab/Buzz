@@ -1,0 +1,41 @@
+# A shared coordinate frame: every robot learns its pose in the leader's frame,
+# knowing only distance and direction of its neighbors.
+include "leader.bzz"
+frame = { .x = 0.0, .y = 0.0, .th = 0.0, .ok = 0 }
+
+function frame_init() { leader_init() nbr_listen("frame") }
+
+function frame_step() {
+  leader_step()
+  if(leader.up == id) frame = { .x = 0.0, .y = 0.0, .th = 0.0, .ok = 1 }
+  else nbr_fold("frame", function(rid, v, acc, n) {
+    if(rid == leader.up and v.ok) {
+      # v.see[id] is the direction in which my parent sees me
+      if(v.see[id] != nil) {
+        var a = v.th + v.see[id]
+        var th = a + 3.141593 - n.azimuth
+        frame.th = math.atan(math.sin(th), math.cos(th))
+        frame.x = v.x + n.distance * math.cos(a)
+        frame.y = v.y + n.distance * math.sin(a)
+        frame.ok = 1
+      }
+    }
+    return acc
+  }, nil)
+  # Tell my children where I see them
+  var see = {}
+  nbr_fold("leader", function(rid, v, acc, n) {
+    if(v.up == id) see[rid] = n.azimuth
+    return acc
+  }, nil)
+  neighbors.broadcast("frame",
+    { .x = frame.x, .y = frame.y, .th = frame.th, .ok = frame.ok, .see = see })
+}
+
+# Moves towards a point of the shared frame
+function frame_goto(x, y) {
+  var dx = 0.5 * (x - frame.x)
+  var dy = 0.5 * (y - frame.y)
+  goto(dx * math.cos(frame.th) + dy * math.sin(frame.th),
+       dy * math.cos(frame.th) - dx * math.sin(frame.th))
+}

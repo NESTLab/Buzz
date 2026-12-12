@@ -1,0 +1,26 @@
+# Nobody starts before the last robot is ready, although robot 3 dies and nobody
+# is told how many robots there are
+#@ sim -n 49 -s 220 -l 0.3 -k 3@60
+#@ count
+include "crowd.bzz"
+function init() {
+  leader_init()
+  robots = crowd_new("robots")
+  robots.mine = 1
+  ready = crowd_new("ready")
+  start = 0
+}
+function step() {
+  nbr_step()
+  # The last robot (48) is ready at step 136
+  if(sim.step >= 40 + 2 * id) ready.mine = 1
+  leader_step()
+  crowd_step(robots)
+  crowd_step(ready)
+  if(start == 0 and robots.total > 1 and ready.total == robots.total) start = sim.step
+}
+function check() {
+  if(start >= 136 and start <= 180) log("ok")
+  else log("started at ", start)
+}
+#> 48x ok

@@ -1,0 +1,4 @@
+# Numbers with an exponent
+#@ xfail M2 1e3 is read as 1 followed by the name e3
+log(1e3)
+#> 1000.000000

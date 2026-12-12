@@ -1,0 +1,5 @@
+# Same, for the last statement of the script
+#@ xfail M1 the position is (null):0:1
+a = {}
+b = a + 1
+#> /ERROR bug_error_position_last.bzz:4:/

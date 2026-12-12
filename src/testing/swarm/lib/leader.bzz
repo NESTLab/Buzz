@@ -1,0 +1,22 @@
+# Leader election: the lowest id wins. Each robot also learns its hops from the
+# leader and its parent on the way there. The hop limit makes dead leaders fade.
+include "nbr.bzz"
+LEADER_MAX_HOPS = 30
+leader = { .id = id, .hops = 0, .up = id }
+
+function leader_init() { nbr_listen("leader") }
+
+function leader_step() {
+  leader = nbr_fold("leader", function(rid, v, best) {
+    var hops = v.hops + 1
+    if(hops < LEADER_MAX_HOPS) {
+      if(v.id < best.id or (v.id == best.id and hops < best.hops))
+        return { .id = v.id, .hops = hops, .up = rid }
+      # Keep the current parent when two are equally good
+      if(v.id == best.id and hops == best.hops and rid == leader.up)
+        return { .id = v.id, .hops = hops, .up = rid }
+    }
+    return best
+  }, { .id = id, .hops = 0, .up = id })
+  neighbors.broadcast("leader", leader)
+}

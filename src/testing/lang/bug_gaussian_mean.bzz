@@ -1,0 +1,8 @@
+# gaussian(stddev, mean)
+#@ xfail M4 the mean is ignored or scaled
+s = 0.0
+i = 0
+while(i < 2000) { s = s + math.rng.gaussian(5.0, 100.0) i = i + 1 }
+m = s / 2000
+if(m > 99 and m < 101) log("ok") else log(m)
+#> ok

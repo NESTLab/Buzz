@@ -1,0 +1,11 @@
+# Robots on a line see only those in range, at the right place
+#@ sim -n 4 -s 3 -y line -a
+function check() {
+  var s = neighbors.map(function(rid, n) { return n.distance * math.cos(n.azimuth) })
+    .reduce(function(rid, x, acc) { return acc + x }, 0.0)
+  log(neighbors.count(), " ", math.round(s))
+}
+#> [0] 1 100
+#> [1] 2 0
+#> [2] 2 0
+#> [3] 1 -100

@@ -1,0 +1,16 @@
+# A newline ends a statement unless the next token can continue it
+function g(x) { return x }
+a = g
+(3)
+log(a)
+b = 1 +
+  2
+log(b)
+t = { .f = function() { return { .g = function() { return 9 } } } }
+c = t
+  .f()
+  .g()
+log(c)
+#> 3
+#> 3
+#> 9

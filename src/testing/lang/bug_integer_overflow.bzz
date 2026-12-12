@@ -1,0 +1,4 @@
+# Integers that do not fit are an error
+#@ compile-error
+#@ xfail M2 the number wraps around or is clamped
+log(3000000000)

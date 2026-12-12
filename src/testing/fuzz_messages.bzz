@@ -1,0 +1,15 @@
+# Produces one message of each kind for fuzz_messages.c
+s = stigmergy.create(1)
+a = swarm.create(1)
+b = swarm.create(2)
+function init() {
+  s.onconflict(function(k, l, r) { if(l.robot > r.robot) return l return r })
+  neighbors.listen("t", function(vid, v, rid) { last = v })
+}
+function step() {
+  if(a.in()) { a.leave() b.join() } else { a.join() b.leave() }
+  s.put("k", id)
+  s.put(id, { .x = 1.5, .y = { .z = "text" } })
+  s.get("missing")
+  neighbors.broadcast("t", { .i = 1, .f = 2.5, .s = "some text", .t = { .0 = 1, .1 = 2 } })
+}

@@ -1,0 +1,11 @@
+# swarm.id(n): the n-th swarm on the stack, 0 being the current one
+#@ xfail M5 returns the wrong one
+#@ sim -n 1 -s 0
+a = swarm.create(1)
+b = swarm.create(2)
+a.join()
+b.join()
+a.exec(function() {
+  b.exec(function() { log(swarm.id(), " ", swarm.id(0), " ", swarm.id(1)) })
+})
+#> 2 2 1

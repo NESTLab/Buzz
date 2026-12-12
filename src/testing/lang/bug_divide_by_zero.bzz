@@ -1,0 +1,6 @@
+# Dividing an integer by zero is an error
+#@ xfail M3 undefined behavior in C
+a = 5
+b = 0
+log(a / b)
+#> /ERROR .*zero/

@@ -1,0 +1,11 @@
+# A value written by one robot reaches all the others, hop by hop. Messages get lost,
+# so the robots ask for it.
+#@ sim -n 25 -s 60 -l 0.3
+#@ count
+s = stigmergy.create(1)
+function step() {
+  if(id == 0 and sim.step == 1) s.put("k", 42)
+  s.get("k")
+}
+function check() { log(s.get("k")) }
+#> 25x 42

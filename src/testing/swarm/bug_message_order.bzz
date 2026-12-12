@@ -1,0 +1,14 @@
+# Messages of a robot arrive in the order in which it sent them
+#@ sim -n 2 -s 3
+#@ xfail M5 the last one is handled first
+function init() { neighbors.listen("t", function(vid, v, rid) { log(v) }) }
+function step() {
+  if(id == 0 and sim.step == 1) {
+    neighbors.broadcast("t", 1)
+    neighbors.broadcast("t", 2)
+    neighbors.broadcast("t", 3)
+  }
+}
+#> [1] 1
+#> [1] 2
+#> [1] 3

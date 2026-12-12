@@ -1,0 +1,5 @@
+# A name can start with "include"
+#@ xfail M1 taken for an include directive
+included = 1
+log(included)
+#> 1

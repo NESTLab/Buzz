@@ -1,0 +1,14 @@
+# The garbage collector keeps what is in use
+keep = {}
+i = 0
+while(i < 300) {
+  keep[i] = { .v = i, .s = string.concat("s", string.tostring(i)) }
+  trash = { .a = { .b = {} } }
+  i = i + 1
+}
+bad = 0
+foreach(keep, function(k, t) {
+  if(t.v != k or t.s != string.concat("s", string.tostring(k))) bad = bad + 1
+})
+log(bad, " ", size(keep))
+#> 0 300

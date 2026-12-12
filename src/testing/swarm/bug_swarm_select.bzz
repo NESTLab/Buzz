@@ -1,0 +1,6 @@
+# select(x) joins when x is true, and 256 is true
+#@ xfail M5 the value is cut to one byte
+c = swarm.create(3)
+c.select(256)
+log(c.in())
+#> 1

@@ -1,0 +1,40 @@
+# The swarm draws a shape: one robot per "#", with the leader on the first one
+include "frame.bzz"
+include "claims.bzz"
+include "include/string.bzz"
+
+function shape_points(rows, cell) {
+  var pts = {}
+  var n = 0
+  var r = 0
+  while(r < size(rows)) {
+    var c = 0
+    while(c < string.length(rows[r])) {
+      if(string.sub(rows[r], c, c + 1) == "#") {
+        pts[n] = { .x = c * cell, .y = -r * cell }
+        n = n + 1
+      }
+      c = c + 1
+    }
+    r = r + 1
+  }
+  return pts
+}
+
+function shape_new(pts) {
+  frame_init()
+  return { .pts = pts, .claims = claims_new(1), .mine = nil }
+}
+
+function shape_step(s) {
+  frame_step()
+  goto(0.0, 0.0)
+  # Give the leader tree the time to settle
+  if(nbr.now > 30 and frame.ok) {
+    var costs = {}
+    if(leader.up == id) costs[0] = -1.0
+    else foreach(s.pts, function(i, p) { costs[i] = (p.x - frame.x)^2 + (p.y - frame.y)^2 })
+    s.mine = claims_step(s.claims, costs)
+    if(s.mine != nil) frame_goto(s.pts[s.mine].x, s.pts[s.mine].y)
+  }
+}

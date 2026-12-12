@@ -1,0 +1,8 @@
+# Infinite recursion is an error
+#@ xfail M3 it goes on until the memory is full
+function f(n) {
+  if(n == 100000) { log("no limit") return 0 }
+  return f(n + 1)
+}
+f(0)
+#> /ERROR .*(depth|recursion|overflow)/

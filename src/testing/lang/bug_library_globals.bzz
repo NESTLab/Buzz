@@ -1,0 +1,12 @@
+# The libraries do not touch the variables of the script
+#@ xfail M4 matrix.bzz uses the global i
+include "include/matrix.bzz"
+n = 0
+i = 0
+while(i < 3 and n < 20) {
+  m = math.matrix.new(5, 5)
+  n = n + 1
+  i = i + 1
+}
+log(n)
+#> 3

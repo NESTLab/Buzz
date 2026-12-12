@@ -1,0 +1,5 @@
+# -x^2 is -(x^2), also when x is a number
+#@ xfail M1 -2^2 is 4
+x = 2
+log(-2^2, " ", -x^2)
+#> -4.000000 -4.000000

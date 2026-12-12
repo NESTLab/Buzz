@@ -1,0 +1,4 @@
+# A number has at most one decimal point
+#@ compile-error
+#@ xfail M1 1.2.3 is read as 1.2
+log(1.2.3)

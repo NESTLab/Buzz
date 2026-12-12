@@ -1,0 +1,16 @@
+# Closures see globals as they are, and self is the table they belong to
+function make(n) { return function(x) { return x + n } }
+add5 = make(5)
+add7 = make(7)
+log(add5(1), " ", add7(1))
+obj = { .n = 5, .get = function() { var g = function() { return self.n } return g() } }
+log(obj.get())
+# A method keeps its table when it is stored elsewhere
+m = obj.get
+log(m())
+function fib(n) { if(n < 2) return n return fib(n - 1) + fib(n - 2) }
+log(fib(15))
+#> 6 8
+#> 5
+#> 5
+#> 610

@@ -1,0 +1,4 @@
+# string.sub with a start before the beginning
+#@ xfail M4 reads outside of the string
+log("[", string.sub("hello", -3), "]")
+#> [hello]

@@ -1,0 +1,14 @@
+# A typical behavior: 49 robots, 100 steps, a gradient and a force per neighbor
+#@ sim -n 49 -s 100
+include "gradient.bzz"
+function init() { g = gradient_new("g") }
+function step() {
+  nbr_step()
+  gradient_step(g, id == 0)
+  var f = neighbors.map(function(rid, n) {
+    var m = (80.0 / n.distance)^4 - (80.0 / n.distance)^2
+    return { .x = m * math.cos(n.azimuth), .y = m * math.sin(n.azimuth) }
+  }).reduce(function(rid, v, acc) { return { .x = acc.x + v.x, .y = acc.y + v.y } },
+            { .x = 0.0, .y = 0.0 })
+  goto(f.x, f.y)
+}

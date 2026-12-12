@@ -1,0 +1,22 @@
+# Robots that start at random times end up flashing together
+#@ sim -n 49 -s 2000 -l 0.2
+#@ count
+#@ timeout 60
+PERIOD = 50
+function init() {
+  phase = math.rng.uniform(PERIOD)
+  last = 0
+  neighbors.listen("flash", function(vid, v, rid) {
+    if(phase > 5) phase = phase + phase / 8 + 1
+  })
+}
+function step() {
+  phase = phase + 1
+  if(phase >= PERIOD) {
+    phase = 0
+    last = sim.step
+    neighbors.broadcast("flash", 1)
+  }
+}
+function check() { log("flashed lately: ", 2000 - last < PERIOD) }
+#> 49x flashed lately: 1
