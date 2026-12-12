@@ -1,7 +1,6 @@
 # Buzz rewrite plan
 
-Status: sections 1-9 accepted on 2026-12-12. Section 10 (swarm libraries) and its decisions D11-D14 are up for
-discussion.
+Status: accepted on 2026-12-12, including decisions D1-D14. Open: the questions in 10.5.
 Base: `claude/eager-fermat` (6f2f38e), tagged `buzz-classic`. Working branch: `buzz2`.
 
 ## 1. Goals and rules
@@ -356,7 +355,7 @@ reordering; the message fuzzer finds no crash.
 
 ### Order
 
-`M0 -> M1 -> M2 -> M3 -> M4 -> M6 -> M7`. M5 only needs M3, so it can run alongside M4.
+`M0 -> M1 -> M2 -> M3 -> M4 -> M5 -> M6 -> M7`. M5 only needs M3, so it can run alongside M4. M6 needs M5 (see 10.4).
 Stopping after M2 or M5 would still leave a coherent release.
 
 ## 7. Where each reviewed bug is closed
@@ -386,7 +385,7 @@ Hidden lambda parameters need M3 as well when a function is called with too few 
 Static types, bit fields, the `%(...)` live swarm language, true multiple returns, a JIT.
 None of them is blocked by the design.
 
-## 10. Swarm libraries written in Buzz (proposal)
+## 10. Swarm libraries written in Buzz
 
 The goal is a small set of libraries that show what Buzz is for: each one is short enough to fit on a slide, solves a
 real swarm problem, and survives lost packets and dead robots.
