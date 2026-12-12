@@ -73,10 +73,10 @@ int64_t buzzmsg_deserialize_u32(uint32_t* data,
                                 uint32_t pos) {
    if(pos + sizeof(uint32_t) > buzzdarray_size(buf)) return -1;
    *data =
-      buzzdarray_get(buf, pos,   uint8_t)         +
-      (buzzdarray_get(buf, pos+1, uint8_t) << 8)  +
-      (buzzdarray_get(buf, pos+2, uint8_t) << 16) +
-      (buzzdarray_get(buf, pos+3, uint8_t) << 24);
+      (uint32_t)buzzdarray_get(buf, pos,   uint8_t)         +
+      ((uint32_t)buzzdarray_get(buf, pos+1, uint8_t) << 8)  +
+      ((uint32_t)buzzdarray_get(buf, pos+2, uint8_t) << 16) +
+      ((uint32_t)buzzdarray_get(buf, pos+3, uint8_t) << 24);
    *data = ntohl(*data);
    return pos + sizeof(uint32_t);
 }
