@@ -1,6 +1,7 @@
 # Buzz rewrite plan
 
-Status: accepted on 2026-12-12, including decisions D1-D14. Open: the questions in 10.5.
+Status: accepted on 2026-12-12: decisions D1-D14 as written, D15-D17 in principle (their open points are in 11.5).
+M0 is done. M1 has not started: it waits for your go.
 Base: `claude/eager-fermat` (6f2f38e), tagged `buzz-classic`. Working branch: `buzz2`.
 
 ## 1. Goals and rules
@@ -47,14 +48,14 @@ compare its results, so the target below is 10x, not 30x.
 | `tinkering/parser`, `pratt_parsing.org` | Pratt parser producing an AST | M1 |
 | `tinkering/vm` | One contiguous stack | M3 |
 | `tinkering/queue` | Outgoing queue ordered by size, urgency and age | M5 |
-| `repl` branch | REPL, live swarm programming | M7 (REPL only) |
+| `repl` branch | REPL, live swarm programming | M6 (choosing and querying robots, D15), M7 (REPL) |
 | `reactive` branch | Arithmetic on reactive variables | M6 (operator overloading makes it a library) |
 | `ideas.org` | Compact data in messages | M5 (wire format), later (bit fields) |
 | `TypedBuzz` sketch | Static types | Not planned; the AST makes it possible later |
 
 ## 3. Decisions for you
 
-Each has a recommendation. Reply with the numbers you want to change.
+D1-D10 are here, D11-D14 in section 10, D15-D17 in section 11. D1-D14 were accepted as recommended, D15-D17 in principle.
 
 ### D1. Closures capture variables by reference (changes behavior)
 
@@ -132,8 +133,7 @@ function patrol() {
     wait_until(function() { return blobs_visible() })
   }
 }
-function init() { task.start(patrol) }
-function step() { task.run() }
+function init() { task.start(patrol) }     # runs at every step, see D12
 ```
 
 Coroutines in the VM (`create`, `resume`, `yield`, `status`), with `task` as a small library on top. This replaces most
@@ -255,6 +255,8 @@ source -> lexer -> Pratt parser -> AST -> resolver -> code generator -> .bo + .b
 - **Strings:** interned in a hash table and collected like other objects, with 32-bit ids.
 - **Errors:** every failure is a Buzz error with file, line and call trace. No `abort()` in the library.
   New `buzzvm_clear_error()` lets a robot recover.
+- **Same input, same run:** nothing a script can see depends on memory addresses, on when the garbage collector runs,
+  or on the order of a hash table. Replay (D17) needs this.
 - **Bytecode check at load:** jump targets, slots and stack depth are verified once, so the main loop can skip those
   checks safely.
 
@@ -270,7 +272,8 @@ source -> lexer -> Pratt parser -> AST -> resolver -> code generator -> .bo + .b
 ### 5.4 C API additions
 
 `buzzvm_register(vm, "name", f)`, typed argument readers (`buzzvm_arg_int`, `_float`, `_string`, with good error
-messages), typed user data, `buzzvm_clear_error()`, message statistics, and compiling from a string (in `libbuzzc`).
+messages), typed user data, `buzzvm_clear_error()`, message statistics, recording a run (D17), and compiling from a
+string (in `libbuzzc`).
 
 ## 6. Milestones
 
@@ -307,21 +310,24 @@ Two bugs are already fixed, because they made every script fail under the saniti
 
 ### M2. Language, part 1: compile-time features (about 1,000 lines)
 
-- [ ] The M2 rows of 4.2, D3, the warnings in 4.3, `--migrate` and `--std=1`.
+- [ ] The M2 rows of 4.2, D3, the warnings in 4.3, `--migrate` and `--std=1`. Reserve `import` (D13).
 - [ ] Update `syntax.md`, `api.md` and `buzz-mode.el`.
 
 None of these needs a new VM, so you can use them early.
 **Done when:** every feature has tests and documentation, and the shipped libraries compile without warnings.
 
-### M3. VM core (about 5,000 lines; replaces about 3,700)
+### M3. VM core (about 5,500 lines; replaces about 3,700)
 
 - [ ] Values, heap, strings, tables, frames, errors, bytecode format and loader (D4, D6, D7).
 - [ ] Captures by reference (D1), `0.0` (D2).
 - [ ] The existing libraries and swarm code run on top through the public C API.
-- [ ] ARGoS plugin: use accessors, and fix Reset after an error, integer arguments and the eye-bot `rotate()`.
+- [ ] `failsafe()` (D16). Recording a run, and a minimal `bzzreplay` that repeats it and compares (D17).
+- [ ] ARGoS plugin: use accessors, and fix Reset after an error, integer arguments and the eye-bot `rotate()`. Robots
+      stop when their script fails; motion commands that expire (D16).
 
-**Done when:** the C API test passes, today's `.bo` files run, all VM bugs are closed, the sanitizers are clean, and
-loop and `fib` are at least 10 times faster with linear table growth.
+**Done when:** the C API test passes, today's `.bo` files run, all VM bugs are closed, the sanitizers are clean,
+loop and `fib` are at least 10 times faster with linear table growth, and every script in the test suite can be
+recorded and replayed with the same result.
 
 ### M4. Libraries and language, part 2 (about 2,500 lines)
 
@@ -329,34 +335,43 @@ loop and `fib` are at least 10 times faster with linear table growth.
 - [ ] Port `math`, `string`, `io` and `mat` to typed arguments. GSL error handler, bounds checks, `mat.solve`,
       optional build.
 - [ ] Table library in C (append, remove, sort, contains). Rewrite the `.bzz` libraries without leaking globals.
+- [ ] `import` (D13).
 
 **Done when:** all library bugs are closed and the Kalman test passes with `solve` instead of `inv`.
 
-### M5. Swarm layer (about 2,000 lines; replaces about 2,700)
+### M5. Swarm layer (about 2,500 lines; replaces about 2,700)
 
 - [ ] Codec and wire format (D5), stigmergy, neighbors, swarm membership, queues and scheduler, matrix messages.
+- [ ] `neighbors.share()` and `known()` (D11), evaporation (D14). Both belong in the first version of the new wire format.
 - [ ] Random seed from time, robot id and process, so real robots differ.
 
 **Done when:** all messaging bugs are closed; robots agree on stigmergy contents under random loss, delay and
 reordering; the message fuzzer finds no crash.
 
-### M6. Language, part 3: tasks, prototypes, operators (about 1,500 lines)
+### M6. Language, part 3: tasks, operators, swarm libraries (about 2,500 lines)
 
 - [ ] D8 and D9. `task`, `vec2` and reactive libraries in Buzz. Operators for matrices.
+- [ ] `on_step()` and `clock()` (D12).
+- [ ] The swarm libraries of section 10, with one page of documentation each.
+- [ ] A swarm you can ask (D15), built on those libraries.
 
-**Done when:** the pattern formation example is rewritten with the new features and behaves the same in ARGoS.
+**Done when:** the pattern formation example is rewritten with the new features and behaves the same in ARGoS; the
+scout mission in 11.1 runs in `bzzsim` with 20% loss and a dying scout, and each question costs about 15 bytes per
+robot per step.
 
-### M7. Tools and release (about 1,500 lines)
+### M7. Tools and release (about 2,000 lines)
 
 - [ ] Debugger: breakpoints, stepping, call trace, replacing the unused code in `buzzdebug.c`. Simple local REPL.
+- [ ] `bzzreplay` becomes a tool for people: breakpoints, going back, several robots on one time line (D17).
 - [ ] ARGoS editor compiles in-process and shows warnings. Review your `BUGS` list. `buzz_make()` in CMake accepts
       scripts in subfolders.
+- [ ] Optional: Buzz in a web page (11.4).
 - [ ] Migration guide, full documentation pass, test builds of ROSBuzz, BuzzKH4 and BittyBuzz with your help.
 
 ### Order
 
-`M0 -> M1 -> M2 -> M3 -> M4 -> M5 -> M6 -> M7`. M5 only needs M3, so it can run alongside M4. M6 needs M5 (see 10.4).
-Stopping after M2 or M5 would still leave a coherent release.
+`M0 -> M1 -> M2 -> M3 -> M4 -> M5 -> M6 -> M7`. M5 only needs M3, so it can run alongside M4. M6 needs M5, because the
+swarm libraries use `share()`. Stopping after M2 or M5 would still leave a coherent release.
 
 ## 7. Where each reviewed bug is closed
 
@@ -379,11 +394,13 @@ Hidden lambda parameters need M3 as well when a function is called with too few 
 | The compatibility layer for `buzzobj_t` costs more than the spike suggests | Measure in the first week of M3, before porting anything else. Fallback: keep boxed objects with pooled allocation, which needs no API change |
 | Subtle changes in old scripts | Old and new compilers compared on every script; `--migrate`; `--std=1` |
 | Scope growth | M6 and M7 can be cut without affecting the rest |
+| Answers about the swarm are taken for exact (D15) | `age` and `steady` are part of every answer, and every example uses them |
+| Replay drifts from the recorded run (D17) | M3 tests it on every script. The recording contains checkpoints, so a difference is found where it starts |
 
 ## 9. Not in this plan
 
-Static types, bit fields, the `%(...)` live swarm language, true multiple returns, a JIT.
-None of them is blocked by the design.
+Static types, bit fields, the `%(...)` syntax, true multiple returns, a JIT. None of them is blocked by the design.
+The ideas behind `%(...)` are in D15, with today's syntax.
 
 ## 10. Swarm libraries written in Buzz
 
@@ -533,15 +550,7 @@ task.start(function() {
 
 ### 10.4 Effect on the plan
 
-| Milestone | Change |
-|---|---|
-| M0 | The prototypes are the multi-robot tests. Done |
-| M4 | `import` (D13), needs captures by reference from M3 |
-| M5 | `share` and `known` (D11), evaporation (D14). Must be in the first version of the new wire format |
-| M6 | `on_step` and `clock` (D12) together with tasks. Then the libraries, with one page of documentation each |
-| Order | M5 now comes before M6 |
-
-M1 to M3 do not change, except that `import` is reserved in M2.
+D11-D14 are part of the milestones in section 6. The main effect is on the order: M5 comes before M6.
 
 ### 10.5 Questions
 
@@ -551,3 +560,156 @@ M1 to M3 do not change, except that `import` is reserved in M2.
    examples already cover the idea), area coverage, chains and paths, pheromone maps, collective transport.
 3. **Should swarms scope messages?** Today `neighbors.listen` hears every robot, whatever its swarm. A `share` limited to
    one swarm would let the same library run separately in each. I left it out, because `neighbors.kin()` may be enough.
+
+## 11. Programming the swarm, not only the robot
+
+Buzz made the swarm a type of the language, but you cannot ask it anything. A swarm object can `join`, `leave`, `select`,
+`others`, `in` and `exec`. It cannot say how many robots it has, whether they are all ready, or which three are closest to
+a target. The bottom-up half of Buzz (neighbors, stigmergy) is rich, and the top-down half stops at membership.
+
+### 11.1 D15. A swarm you can ask
+
+```ruby
+var everyone = swarm.everyone()
+var scouts   = everyone.pick("scouts", 3, function() { return distance_to(site) })
+var arrived  = scouts.all("arrived", function() { return distance_to(site) < 20 })
+var reading  = scouts.mean("reading", function() { return temperature })
+
+function step() {
+  scouts.exec(function() { go_to(site) })
+  if(arrived.value and arrived.steady > 10) log("mean reading: ", reading.value)
+}
+```
+
+**Choosing robots.** The result is a swarm, so `exec`, `intersection` and the rest work on it. Membership stays up to
+date: if a scout dies, the next closest robot takes over.
+
+| Call | Members |
+|---|---|
+| `s.where(name, f)` | Those for which `f()` is true now. (`select` decides once) |
+| `s.pick(name, k, cost)` | The `k` robots with the lowest `cost()` |
+
+**Asking.** `count(name)`, `sum`, `mean`, `min`, `max`, `all`, `any` (name, function), and the general form
+`reduce(name, f, combine, start)`. Each robot runs the function for itself, and every robot learns the answer.
+
+**Questions are declared, not called.** The obvious form, `if(scouts.all(arrived)) ...`, does not work: if only one robot
+reaches that line, the others do not know that they should answer. So a question is created by every robot at the
+beginning, with a name, like a stigmergy, and read when needed.
+
+**Answers are estimates**, and the language says so:
+
+| Field | Meaning |
+|---|---|
+| `q.value` | The answer; `nil` until there is one |
+| `q.age` | Steps since the answer was computed |
+| `q.steady` | Steps since it last changed |
+
+While robots move or die, part of the swarm can be missed or counted twice for a few steps. `steady` is the simple
+defense: act on an answer that has stopped changing. If the network splits, each part answers for itself.
+
+**Relation to `repl.org`.** Your `%(expression) { ... }` is `where` plus `exec`, and your map/reduce is `reduce`. Your notes
+ask whether that can always run without a center. My answer: yes, when `combine` gives the same result in any order and
+grouping (sum, minimum, set union), because partial results can then be merged along the leader tree. Other functions
+need all the data in one place, and stay out.
+
+**What I tried.** `pick`, count and mean take 21 lines of today's Buzz on top of the libraries of section 10 (listing in
+11.6). 49 robots, 20% loss, three scouts, one dies at step 150: at the end every robot has the exact count and mean of the
+swarm and of the scouts, with three random seeds. `all` is the barrier in `src/testing/swarm/crowd_barrier.bzz`.
+
+**Cost.** The prototype sends about 260 bytes per robot per step, for four totals, the leader and the claims. The new wire
+format (M5) has to bring a question down to about 15 bytes. Breaks nothing.
+
+### 11.2 D16. Robots that fail safely
+
+When a script fails today, the ARGoS controller returns without touching the wheels, so the last speed stays in force (I
+read this in the code, I did not run it). Silence has the same effect: in my first shape prototype, two robots that lost
+contact kept their last command and drifted more than 11 m away, in simulation.
+
+```ruby
+function failsafe(error) {                 # runs once, when the script fails
+  set_wheels(0.0, 0.0)
+}
+```
+
+- `failsafe()` runs on an empty stack after any error that reaches the host code, in `init()`, `step()` or a message
+  listener. If it fails too, nothing else runs.
+- Host code sees the same error state as today, so ROSBuzz and BuzzKH4 need no change.
+- The ARGoS controllers stop the robot when a script fails, also without a `failsafe()`.
+- Motion commands can expire: after `motion_timeout(10)`, a robot that gets no motion command for 10 steps stops. Off by
+  default. This lives in the ARGoS controllers, because `goto()` and `set_wheels()` do.
+
+Breaks nothing, except scripts that count on the robot moving on after an error.
+
+### 11.3 D17. Record and replay
+
+Everything a script sees goes through the VM: messages, neighbors, sensors, files, results of C functions, random
+numbers. If
+the VM writes these down, the same run can be repeated on a laptop, stopped anywhere and inspected. After a failed field
+test, that answers "what was robot 12 thinking?".
+
+```bash
+bzzsim --record run/ -n 20 -s 1000 script.bo script.bdb
+bzzreplay run/robot12.brec script.bo script.bdb
+```
+
+- **Recorded:** what host code gives to the VM through the C API, and what `io` reads from files. The other built-in
+  functions run again during the replay, except those whose last digit depends on the machine, such as `math.sin`: their
+  results are recorded too.
+- **On a robot:** `buzzvm_record(vm, file)` and nothing else. My estimate is 18 MB per hour, at 10 steps per second and 500
+  bytes per step.
+- **Why now:** it only works if nothing a script can see depends on addresses, garbage collection or hash order (5.2).
+  That is easy to build into a new VM and hard to add later.
+- **Order:** M3 has the recording and a replay that checks itself, which is also a strong test of the new VM. The
+  comfortable tool comes in M7.
+
+Breaks nothing.
+
+### 11.4 Optional: Buzz in a web page
+
+Trying Buzz today means installing ARGoS. `bzzsim` is a small C program that only needs the VM, so it should compile to
+WebAssembly once GSL is optional (M4). A page with an editor and 50 moving robots would let students and newcomers start
+in a minute, and would run the examples of section 10 live. I have not tried it. It is the first thing to cut if time is
+short.
+
+### 11.5 Open points
+
+To be settled before their milestone; none of them holds back M1 or M2.
+
+1. **Names (M6).** I propose explicit names for questions and chosen swarms, because robots must agree on what is what.
+   The alternative is numbering them in order of creation: shorter, but a robot that skips one gets all the others wrong.
+2. **`steady` (M6).** Should `value` stay `nil` until the answer has been steady for some steps? Safer, but slower, and
+   counts in a moving swarm may never settle. I propose to leave the choice to the script.
+3. **Stopping by default (M3).** Should the ARGoS controllers stop a robot whose script failed, as proposed, or only when
+   asked?
+
+### 11.6 Listing: the prototype of 11.1
+
+Today's Buzz, with the libraries in `src/testing/swarm/lib`. It becomes a test when M6 starts.
+
+```ruby
+include "crowd.bzz"
+include "claims.bzz"
+
+# How many are in, and what is the mean of a value over them
+function ask_new(topic) {
+  return { .n = crowd_new(string.concat(topic, "/n")), .sum = crowd_new(string.concat(topic, "/sum")),
+           .count = 0, .mean = nil }
+}
+function ask_step(a, in, value) {
+  a.n.mine = in
+  a.sum.mine = in * value
+  crowd_step(a.n)
+  crowd_step(a.sum)
+  a.count = a.n.total
+  if(a.count > 0) a.mean = a.sum.total / (1.0 * a.count)
+}
+
+# The k robots with the lowest cost
+function pick_new(vsid, k) { return { .k = k, .claims = claims_new(vsid), .in = 0 } }
+function pick_step(p, cost) {
+  var costs = {}
+  var i = 0
+  while(i < p.k) { costs[i] = cost i = i + 1 }
+  p.in = (claims_step(p.claims, costs) != nil)
+}
+```
