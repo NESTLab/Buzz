@@ -26,6 +26,21 @@ function step() {
    check("mat.new zeroed",  close(mat.get(Z, 0, 0), 0.0))
    check("mat.new zeroed",  close(mat.get(Z, 1, 2), 0.0))
 
+   #  mat.rows / mat.cols 
+   check("mat.rows", mat.rows(Z) == 2)
+   check("mat.cols", mat.cols(Z) == 3)
+
+   #  mat.zero / mat.all 
+   var N = mat.zero(3, 2)
+   check("mat.zero rows",  mat.rows(N) == 3)
+   check("mat.zero cols",  mat.cols(N) == 2)
+   check("mat.zero [2,1]", close(mat.get(N, 2, 1), 0.0))
+   var U = mat.all(2, 3, 4.5)
+   check("mat.all rows",   mat.rows(U) == 2)
+   check("mat.all cols",   mat.cols(U) == 3)
+   check("mat.all [0,0]",  close(mat.get(U, 0, 0), 4.5))
+   check("mat.all [1,2]",  close(mat.get(U, 1, 2), 4.5))
+
    #  mat.set / mat.get 
    mat.set(Z, 0, 0, 7.0)
    mat.set(Z, 1, 2, 5.0)

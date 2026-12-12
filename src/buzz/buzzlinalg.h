@@ -7,7 +7,11 @@
  * Buzz closures for linear algebra.
  * Registers a "mat" table with the following functions:
  *
+ *   mat.rows(m)         -> int       number of rows
+ *   mat.cols(m)         -> int       number of columns
  *   mat.new(r, c)       -> mat       zeroed r×c matrix
+ *   mat.zero(r, c)      -> mat       same as mat.new(r, c)
+ *   mat.all(r, c, x)    -> mat       r×c matrix filled with x
  *   mat.eye(n)          -> mat       n×n identity
  *   mat.get(m, i, j)    -> float     element access
  *   mat.set(m, i, j, v)              element write (in place)

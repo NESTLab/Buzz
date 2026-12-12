@@ -1,0 +1,154 @@
+#
+# Linear Kalman filter, based on the native mat.* functions.
+#
+# Vectors are column matrices, e.g., a state with n elements is n x 1.
+# See kalman.vec() to make one from a table.
+#
+
+#
+# Create a new namespace for Kalman filter functions
+#
+kalman = {}
+
+#
+# Creates a new filter for the model
+#   x' = F x + B u + noise with covariance Q
+#   z  = H x       + noise with covariance R
+# PARAM m: A table with these matrices:
+#          .F: state transition (n x n)
+#          .H: observation (k x n)
+#          .Q: process noise covariance (n x n)
+#          .R: measurement noise covariance (k x k)
+#          .x: initial state (n x 1)
+#          .P: initial state covariance (n x n)
+#          .B: control input (n x c); only needed by kalman.predict_u()
+# RETURN: A new filter.
+#
+kalman.new = function(m) {
+  return {
+    .F = m.F,
+    .H = m.H,
+    .Q = m.Q,
+    .R = m.R,
+    .x = m.x,
+    .P = m.P,
+    .B = m.B
+  }
+}
+
+#
+# Creates a filter that tracks a point moving at a nearly constant velocity.
+# The measurement is the position. With d dimensions, state elements
+# 0 to d-1 are the position and d to 2d-1 are the velocity.
+# PARAM p: A table with the initial position, e.g., { .0 = x, .1 = y }.
+# PARAM dt: The time between two predictions.
+# PARAM q: The variance of the acceleration.
+# PARAM r: The variance of the position measurements.
+# PARAM v: The variance of the initial velocity, whose estimate is 0.
+# RETURN: A new filter.
+#
+kalman.constvel = function(p, dt, q, r, v) {
+  var d = size(p)
+  var m = {
+    .F = mat.eye(2 * d),
+    .H = mat.new(d, 2 * d),
+    .Q = mat.new(2 * d, 2 * d),
+    .R = mat.scale(mat.eye(d), r),
+    .x = mat.new(2 * d, 1),
+    .P = mat.new(2 * d, 2 * d)
+  }
+  var i = 0
+  while(i < d) {
+    mat.set(m.F, i, d + i, dt)
+    mat.set(m.H, i, i, 1.0)
+    mat.set(m.Q, i, i, q * dt * dt * dt * dt / 4.0)
+    mat.set(m.Q, i, d + i, q * dt * dt * dt / 2.0)
+    mat.set(m.Q, d + i, i, q * dt * dt * dt / 2.0)
+    mat.set(m.Q, d + i, d + i, q * dt * dt)
+    mat.set(m.x, i, 0, p[i])
+    mat.set(m.P, i, i, r)
+    mat.set(m.P, d + i, d + i, v)
+    i = i + 1
+  }
+  return kalman.new(m)
+}
+
+#
+# Predicts the state at the next time step.
+# PARAM kf: The filter.
+#
+kalman.predict = function(kf) {
+  kf.x = mat.mul(kf.F, kf.x)
+  kf.P = mat.add(mat.mul(mat.mul(kf.F, kf.P), mat.t(kf.F)), kf.Q)
+}
+
+#
+# Predicts the state at the next time step, given a control input.
+# PARAM kf: The filter. Its model must include B.
+# PARAM u: The control input (c x 1).
+#
+kalman.predict_u = function(kf, u) {
+  kalman.predict(kf)
+  kf.x = mat.add(kf.x, mat.mul(kf.B, u))
+}
+
+#
+# Corrects the state with a measurement.
+# PARAM kf: The filter.
+# PARAM z: The measurement (k x 1).
+#
+kalman.update = function(kf, z) {
+  var PHt = mat.mul(kf.P, mat.t(kf.H))
+  var S = mat.add(mat.mul(kf.H, PHt), kf.R)
+  var K = mat.mul(PHt, mat.inv(S))
+  kf.x = mat.add(kf.x, mat.mul(K, mat.sub(z, mat.mul(kf.H, kf.x))))
+  # Joseph form: unlike (I - KH)P, it keeps P symmetric and positive over long runs
+  var A = mat.sub(mat.eye(mat.rows(kf.P)), mat.mul(K, kf.H))
+  var APAt = mat.mul(mat.mul(A, kf.P), mat.t(A))
+  kf.P = mat.add(APAt, mat.mul(mat.mul(K, kf.R), mat.t(K)))
+}
+
+#
+# Predicts the state at the next time step and corrects it with a measurement.
+# PARAM kf: The filter.
+# PARAM z: The measurement (k x 1).
+#
+kalman.step = function(kf, z) {
+  kalman.predict(kf)
+  kalman.update(kf, z)
+}
+
+#
+# Makes a column vector from a table.
+# PARAM t: A table with indices from 0, e.g., { .0 = x, .1 = y }.
+# RETURN: A matrix with size(t) rows and 1 column.
+#
+kalman.vec = function(t) {
+  var v = mat.new(size(t), 1)
+  var i = 0
+  while(i < size(t)) {
+    mat.set(v, i, 0, t[i])
+    i = i + 1
+  }
+  return v
+}
+
+#
+# Returns an element of the state estimate.
+# PARAM kf: The filter.
+# PARAM i: The index of the element, from 0.
+# RETURN: The estimate.
+#
+kalman.get = function(kf, i) {
+  return mat.get(kf.x, i, 0)
+}
+
+#
+# Returns the variance of an element of the state estimate.
+# PARAM kf: The filter.
+# PARAM i: The index of the element, from 0.
+# RETURN: The variance.
+#
+kalman.variance = function(kf, i) {
+  return mat.get(kf.P, i, i)
+}

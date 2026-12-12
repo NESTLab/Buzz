@@ -11,7 +11,7 @@ static int buzzmat_rows(buzzvm_t vm) {
    buzzvm_lnum_assert(vm, 1);
    buzzvm_lload(vm, 1);
    buzzvm_type_assert(vm, 1, BUZZTYPE_USERDATA);
-   gsl_matrix* m = buzzgsl_togsl(vm, buzzvm_stack_at(vm, 3));
+   gsl_matrix* m = buzzgsl_togsl(vm, buzzvm_stack_at(vm, 1));
    if(!m) return vm->state;
    buzzvm_pushi(vm, m->size1);
    return buzzvm_ret1(vm);
@@ -25,7 +25,7 @@ static int buzzmat_cols(buzzvm_t vm) {
    buzzvm_lnum_assert(vm, 1);
    buzzvm_lload(vm, 1);
    buzzvm_type_assert(vm, 1, BUZZTYPE_USERDATA);
-   gsl_matrix* m = buzzgsl_togsl(vm, buzzvm_stack_at(vm, 3));
+   gsl_matrix* m = buzzgsl_togsl(vm, buzzvm_stack_at(vm, 1));
    if(!m) return vm->state;
    buzzvm_pushi(vm, m->size2);
    return buzzvm_ret1(vm);
@@ -276,6 +276,15 @@ static int buzzmat_inv(buzzvm_t vm) {
    gsl_permutation* perm = gsl_permutation_alloc(A->size1);
    int signum;
    gsl_linalg_LU_decomp(A_copy, perm, &signum);
+   /* gsl_linalg_LU_invert() aborts the process on singular matrices */
+   for(size_t i = 0; i < A_copy->size1; ++i) {
+      if(gsl_matrix_get(A_copy, i, i) == 0.0) {
+         gsl_matrix_free(A_copy);
+         gsl_permutation_free(perm);
+         buzzvm_seterror(vm, BUZZVM_ERROR_TYPE, "mat.inv: matrix is singular");
+         return vm->state;
+      }
+   }
    gsl_matrix* inv = gsl_matrix_alloc(A->size1, A->size1);
    gsl_linalg_LU_invert(A_copy, perm, inv);
    gsl_matrix_free(A_copy);

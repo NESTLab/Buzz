@@ -2,7 +2,6 @@
 #include <stdlib.h>
 #include <buzz/buzzvm.h>
 #include <buzz/buzzdebug.h>
-#include <buzz/buzzlinalg.h>
 
 int print(buzzvm_t vm) {
    for(int i = 1; i < buzzdarray_size(vm->lsyms->syms); ++i) {
@@ -77,8 +76,6 @@ int main(int argc, char* argv[]) {
    buzzvm_pushs(vm, buzzvm_string_register(vm, "log", 1));
    buzzvm_pushcc(vm, buzzvm_function_register(vm, print));
    buzzvm_gstore(vm);
-   /* Register mat.* closures */
-   buzzlinalg_register(vm);
    if(buzzvm_execute_script(vm) != BUZZVM_STATE_DONE) {
       fprintf(stderr, "Script error: %s\n", vm->errormsg);
       return 1;

@@ -4,6 +4,7 @@
 #include "buzzmath.h"
 #include "buzzio.h"
 #include "buzzstring.h"
+#include "buzzlinalg.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -700,6 +701,8 @@ int buzzvm_set_bcode(buzzvm_t vm,
    buzzio_register(vm);
    /* Register string methods */
    buzzstring_register(vm);
+   /* Register linear algebra methods */
+   buzzlinalg_register(vm);
    /* All done */
    return BUZZVM_STATE_READY;
 }

@@ -1,0 +1,111 @@
+include "include/kalman.bzz"
+
+var n_pass = 0
+var n_fail = 0
+
+function check(name, cond) {
+  if(cond) {
+    log("[PASS] ", name)
+    n_pass = n_pass + 1
+  } else {
+    log("[FAIL] ", name)
+    n_fail = n_fail + 1
+  }
+}
+
+function close(a, b) {
+  return math.abs(a - b) < 0.0001
+}
+
+# 1D point with state [position, velocity]; B is for an acceleration input
+function model1d() {
+  var m = {
+    .F = mat.eye(2),
+    .H = mat.new(1, 2),
+    .Q = mat.scale(mat.eye(2), 0.001),
+    .R = mat.all(1, 1, 0.1),
+    .x = kalman.vec({ .0 = 0.0, .1 = 1.0 }),
+    .P = mat.eye(2),
+    .B = kalman.vec({ .0 = 0.005, .1 = 0.1 })
+  }
+  mat.set(m.F, 0, 1, 0.1)
+  mat.set(m.H, 0, 0, 1.0)
+  return m
+}
+
+# The expected values were computed separately in Python
+function test_reference() {
+  var z = { .0 = 0.12, .1 = 0.21, .2 = 0.29, .3 = 0.41, .4 = 0.48,
+            .5 = 0.62, .6 = 0.69, .7 = 0.78, .8 = 0.91, .9 = 1.02 }
+  var kf = kalman.new(model1d())
+  var k = 0
+  while(k < size(z)) {
+    kalman.step(kf, kalman.vec({ .0 = z[k] }))
+    log("k=", k, " pos=", kalman.get(kf, 0), " vel=", kalman.get(kf, 1), " var=", kalman.variance(kf, 0))
+    k = k + 1
+  }
+  check("reference position", close(kalman.get(kf, 0), 1.00174))
+  check("reference velocity", close(kalman.get(kf, 1), 0.99679))
+  check("reference P[0,0]", close(kalman.variance(kf, 0), 0.03251))
+  check("reference P[0,1]", close(mat.get(kf.P, 0, 1), 0.04809))
+  check("reference P[1,0]", close(mat.get(kf.P, 1, 0), 0.04809))
+  check("reference P[1,1]", close(kalman.variance(kf, 1), 0.11837))
+}
+
+# Noiseless 2D motion from (1,2) with velocity (0.5,-0.3)
+function test_constvel() {
+  var kf = kalman.constvel({ .0 = 1.0, .1 = 2.0 }, 0.1, 0.01, 0.01, 1.0)
+  check("constvel state size", mat.rows(kf.x) == 4)
+  check("constvel initial x", close(kalman.get(kf, 0), 1.0))
+  check("constvel initial y", close(kalman.get(kf, 1), 2.0))
+  var k = 1
+  while(k <= 300) {
+    kalman.step(kf, kalman.vec({ .0 = 1.0 + 0.05 * k, .1 = 2.0 - 0.03 * k }))
+    k = k + 1
+  }
+  check("constvel x",  math.abs(kalman.get(kf, 0) - 16.0) < 0.001)
+  check("constvel y",  math.abs(kalman.get(kf, 1) + 7.0) < 0.001)
+  check("constvel vx", math.abs(kalman.get(kf, 2) - 0.5) < 0.001)
+  check("constvel vy", math.abs(kalman.get(kf, 3) + 0.3) < 0.001)
+}
+
+function test_predict() {
+  var kf = kalman.new(model1d())
+  kalman.predict(kf)
+  # P[0,0] = 1 + dt^2 + 0.001
+  check("predict position", close(kalman.get(kf, 0), 0.1))
+  check("predict variance", close(kalman.variance(kf, 0), 1.011))
+  var before = kalman.variance(kf, 0)
+  kalman.predict(kf)
+  check("predict variance grows", kalman.variance(kf, 0) > before)
+}
+
+function test_predict_u() {
+  var kf = kalman.new(model1d())
+  kalman.predict_u(kf, kalman.vec({ .0 = 2.0 }))
+  # x = 0 + 0.1 * 1 + 0.005 * 2, v = 1 + 0.1 * 2
+  check("predict_u position", close(kalman.get(kf, 0), 0.11))
+  check("predict_u velocity", close(kalman.get(kf, 1), 1.2))
+}
+
+# Both filters share the same model matrices
+function test_independent() {
+  var m = model1d()
+  var a = kalman.new(m)
+  var b = kalman.new(m)
+  kalman.step(a, kalman.vec({ .0 = 5.0 }))
+  check("independent: a changed", kalman.get(a, 0) > 1.0)
+  check("independent: b position", close(kalman.get(b, 0), 0.0))
+  check("independent: b variance", close(kalman.variance(b, 0), 1.0))
+}
+
+function init() {}
+
+function step() {
+  test_reference()
+  test_constvel()
+  test_predict()
+  test_predict_u()
+  test_independent()
+  log(n_pass, " passed, ", n_fail, " failed ")
+}

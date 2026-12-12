@@ -43,6 +43,7 @@ add_test(NAME layer3
   COMMAND test_layer3_harness
   ${CMAKE_CURRENT_BINARY_DIR}/test_layer3.bo
   ${CMAKE_CURRENT_BINARY_DIR}/test_layer3.bdb)
+set_tests_properties(layer3 PROPERTIES FAIL_REGULAR_EXPRESSION "\\[FAIL\\]")
 
 add_executable(testbuzzdarray testbuzzdarray.c)
 target_link_libraries(testbuzzdarray buzz)
@@ -136,4 +137,11 @@ if(NOT CMAKE_CROSSCOMPILING)
   _buzz_make_test(testtype.bzz)
   _buzz_make_test(testmatrix.bzz INCLUDES ${CMAKE_SOURCE_DIR}/include/matrix.bzz)
   _buzz_make_test(testqueue.bzz INCLUDES ${CMAKE_SOURCE_DIR}/include/string.bzz ${CMAKE_SOURCE_DIR}/include/table.bzz)
+  _buzz_make_test(testkalman.bzz INCLUDES ${CMAKE_SOURCE_DIR}/include/kalman.bzz)
+
+  add_test(NAME kalman
+    COMMAND test_layer3_harness
+    ${CMAKE_CURRENT_BINARY_DIR}/testkalman.bo
+    ${CMAKE_CURRENT_BINARY_DIR}/testkalman.bdb)
+  set_tests_properties(kalman PROPERTIES FAIL_REGULAR_EXPRESSION "\\[FAIL\\]")
 endif(NOT CMAKE_CROSSCOMPILING)
