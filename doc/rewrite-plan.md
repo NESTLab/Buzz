@@ -1,6 +1,7 @@
 # Buzz rewrite plan
 
-Status: accepted on 2026-12-12: decisions D1-D14 and D18-D21 as written, D15-D17 in principle (open points in 11.5).
+Status: decisions D1-D14 and D18-D26 accepted as written, D15-D17 in principle (2026-12-12 and 13). Open points: 10.5,
+11.5, 12.6, 13.6.
 M0 is done. M1 has not started: it waits for your go.
 Base: `claude/eager-fermat` (6f2f38e), tagged `buzz-classic`. Working branch: `buzz2`.
 
@@ -56,8 +57,8 @@ compare its results, so the target below is 10x, not 30x.
 
 ## 3. Decisions for you
 
-D1-D10 are here, D11-D14 in section 10, D15-D17 in section 11, D18-D21 in section 12. All were accepted as recommended,
-D15-D17 in principle.
+D1-D10 are here, D11-D14 in section 10, D15-D17 in section 11, D18-D21 in section 12, D22-D26 in section 13. All were
+accepted as recommended, D15-D17 in principle.
 
 ### D1. Closures capture variables by reference (changes behavior)
 
@@ -218,8 +219,15 @@ is `return`, where a newline always ends it. `f⏎(x)` stays a call and gets a w
 ### 4.3 Compiler warnings
 
 On by default, never errors: assigning a global that is only ever assigned inside a function (usually a missing `var`),
-reading a name that is never assigned in a known file, unused locals, hiding a parent variable, unreachable code.
-`strict` at the top of a file turns the first one into an error.
+unused locals, hiding a parent variable, unreachable code. `strict` at the top of a file turns the first one into an
+error.
+
+Two more:
+
+- **Unknown names:** reading a name that no known file assigns and the robot does not provide. This needs the
+  description of the robot (D24). Without one, the compiler lists these names in a single note instead.
+- **`!` on a condition:** `!` is the bitwise "not", so `!(1 == 1)` is -2, which counts as true. The warning suggests
+  `not`.
 
 ## 5. Target architecture
 
@@ -253,6 +261,7 @@ source -> lexer -> Pratt parser -> AST -> resolver -> code generator -> .bo + .b
   hand the call to the VM and are resumed with its result. So the VM can pause anywhere, for a task (D8) or for the
   debugger (D19). Today 15 places call scripts from C: 12 are such loops, the others are message listeners and the two
   stigmergy conflict handlers.
+- **Limits:** on instructions per call from the host and on memory (D23).
 - **Closures:** an explicit list of captures. Captured variables that are never reassigned are copied; the others live
   in a small shared cell.
 - **`self`:** still bound when a function is stored in a table, so callbacks such as `neighbors.listen("t", obj.handler)`
@@ -271,6 +280,8 @@ source -> lexer -> Pratt parser -> AST -> resolver -> code generator -> .bo + .b
 ### 5.3 Swarm layer
 
 - **Codec:** one module for encoding and decoding, with bounds on size and depth. Bad packets are dropped and counted.
+- **Header:** every message starts with the format version and a network number (D26).
+- **Time:** ages and durations travel in real time, not in steps (D22).
 - **User data:** a C type can supply encode and decode functions, so matrices can be sent.
 - **Stigmergy:** deletions are kept as markers with a timestamp and expire later. Timestamps are 32-bit.
   A query for an unknown key is forwarded once per robot, not forever.
@@ -282,7 +293,12 @@ source -> lexer -> Pratt parser -> AST -> resolver -> code generator -> .bo + .b
 
 `buzzvm_register(vm, "name", f)`, typed argument readers (`buzzvm_arg_int`, `_float`, `_string`, with good error
 messages), typed user data, `buzzvm_clear_error()`, message statistics, recording a run (D17), breakpoints
-and stepping (D19), allowing an editor to observe the robot (D20), and compiling from a string (in `libbuzzc`).
+and stepping (D19), allowing an editor to observe the robot (D20), the length of a step (D22), limits (D23), the network
+number (D26), and compiling from a string (in `libbuzzc`).
+
+On top of this API there is a host library that runs a robot's main loop (D25). Using it is optional.
+
+`libbuzz` gets a version number that its file name carries, because M3 breaks binary compatibility.
 
 ## 6. Milestones
 
@@ -318,27 +334,32 @@ Two bugs are already fixed, because they made every script fail under the saniti
 
 **Done when:** all compiler bugs are closed, the fuzzer finds no crash, and error positions are right.
 
-### M2. Language, part 1: compile-time features (about 1,000 lines)
+### M2. Language, part 1: compile-time features (about 1,200 lines)
 
 - [ ] The M2 rows of 4.2, D3, the warnings in 4.3, `--migrate` and `--std=1`. Reserve `import` (D13).
+- [ ] Robot descriptions (D24), with files for the ARGoS robots and ROSBuzz.
 - [ ] Update `syntax.md`, `api.md` and `buzz-mode.el`.
 
 None of these needs a new VM, so you can use them early.
 **Done when:** every feature has tests and documentation, and the shipped libraries compile without warnings.
 
-### M3. VM core (about 5,800 lines; replaces about 3,700)
+### M3. VM core (about 6,700 lines; replaces about 3,700)
 
 - [ ] Values, heap, strings, tables, frames, errors, bytecode format and loader (D4, D6, D7).
 - [ ] Captures by reference (D1), `0.0` (D2).
 - [ ] The existing libraries and swarm code run on top through the public C API.
 - [ ] Pause and resume at any instruction, also inside `foreach` and similar functions (D19).
 - [ ] `failsafe()` (D16). Recording a run, and a minimal `bzzreplay` that repeats it and compares (D17).
+- [ ] Length of a step (D22), limits on instructions and memory (D23).
+- [ ] First version of the host library (D25): main loop, errors, limits, recording. `bzzsim` and ARGoS use it.
 - [ ] ARGoS plugin: use accessors, and fix Reset after an error, integer arguments and the eye-bot `rotate()`. Robots
       stop when their script fails; motion commands that expire (D16). The Qt editor keeps working, without new features.
+- [ ] Library version number. `bzzsim` is installed with the other tools, so that people can test their own scripts.
+- [ ] Build ROSBuzz and the Buzz part of BuzzKH4 against the new library, with your help.
 
-**Done when:** the C API test passes, today's `.bo` files run, all VM bugs are closed, the sanitizers are clean,
-loop and `fib` are at least 10 times faster with linear table growth, and every script in the test suite can be
-recorded and replayed with the same result.
+**Done when:** the C API test passes, ROSBuzz and BuzzKH4 compile, today's `.bo` files run, all VM bugs are closed, the
+sanitizers are clean, loop and `fib` are at least 10 times faster with linear table growth, and every script in the test
+suite can be recorded and replayed with the same result.
 
 ### M4. Libraries and language, part 2 (about 2,500 lines)
 
@@ -350,15 +371,18 @@ recorded and replayed with the same result.
 
 **Done when:** all library bugs are closed and the Kalman test passes with `solve` instead of `inv`.
 
-### M5. Swarm layer (about 2,900 lines; replaces about 2,700)
+### M5. Swarm layer (about 3,100 lines; replaces about 2,700)
 
 - [ ] Codec and wire format (D5), stigmergy, neighbors, swarm membership, queues and scheduler, matrix messages.
 - [ ] `neighbors.share()` and `known()` (D11), evaporation (D14). Both belong in the first version of the new wire format.
+- [ ] Network number, and functions that arrive safely (D26). Real time in messages and `seconds()` (D22).
+- [ ] The host library packs and unpacks packets (D25).
+- [ ] `bzzsim` gets robots with different step lengths.
 - [ ] Observing a swarm through the mesh (D20), in C, with the experiment of 12.4 as a test.
 - [ ] Random seed from time, robot id and process, so real robots differ.
 
 **Done when:** all messaging bugs are closed; robots agree on stigmergy contents under random loss, delay and
-reordering; the message fuzzer finds no crash.
+reordering; the ages of 12.4 stay right when half of the robots run at half speed; the message fuzzer finds no crash.
 
 ### M6. Language, part 3: tasks, operators, swarm libraries (about 2,500 lines)
 
@@ -371,13 +395,15 @@ reordering; the message fuzzer finds no crash.
 scout mission in 11.1 runs in `bzzsim` with 20% loss and a dying scout, and each question costs about 15 bytes per
 robot per step.
 
-### M7. Debugger, tools and release (about 3,000 lines)
+### M7. Debugger, tools and release (about 3,500 lines)
 
 - [ ] The debugging protocol (D18) for ARGoS, `bzzsim` and recordings, with breakpoints, stepping, call stack and local
       variables (D19). It replaces the unused code in `buzzdebug.c`. Simple local REPL.
 - [ ] `bzzreplay` becomes a tool for people: breakpoints, going back, several robots on one time line (D17).
 - [ ] Review your `BUGS` list. `buzz_make()` in CMake accepts scripts in subfolders.
-- [ ] Migration guide, full documentation pass, test builds of ROSBuzz, BuzzKH4 and BittyBuzz with your help.
+- [ ] A ROS 2 node as an example of the host library (D25).
+- [ ] Migration guide, full documentation pass, final test builds of ROSBuzz, BuzzKH4 and BittyBuzz with your help.
+- [ ] A website that presents Buzz 2, published with the release (13.7).
 
 **Done when:** a script running in ARGoS can be debugged from VS Code or Emacs, and Buzz 2 can be released.
 
@@ -414,7 +440,7 @@ Hidden lambda parameters need M3 as well when a function is called with too few 
 
 | Risk | What we do about it |
 |---|---|
-| A C integration relies on something we did not see | C API test in M0; real test builds in M7; classic branch stays available |
+| A C integration relies on something we did not see | C API test in M0; real test builds in M3 and M7; classic branch stays available |
 | The compatibility layer for `buzzobj_t` costs more than the spike suggests | Measure in the first week of M3, before porting anything else. Fallback: keep boxed objects with pooled allocation, which needs no API change |
 | Subtle changes in old scripts | Old and new compilers compared on every script; `--migrate`; `--std=1` |
 | Scope growth | M6, M7 and M8 can be cut without affecting the rest. The Qt editor is removed only when the new one replaces it |
@@ -422,6 +448,7 @@ Hidden lambda parameters need M3 as well when a function is called with too few 
 | Replay drifts from the recorded run (D17) | M3 tests it on every script. The recording contains checkpoints, so a difference is found where it starts |
 | Watching a swarm changes it (D19, D20) | Nothing is sent without an editor; its share of each packet is limited; real robots are not stopped by default |
 | The editor opens a door to the robots (D20, D21) | Off until the host program allows it; read-only over the mesh; the local program accepts only this computer unless told otherwise |
+| A robot description is missing or out of date (D24) | Without one, a single note replaces the warnings. The host library can list the names a robot really has |
 
 ## 9. Not in this plan
 
@@ -430,6 +457,8 @@ The ideas behind `%(...)` are in D15, with today's syntax.
 
 Also left for later: changing variables or loading scripts on real robots through the mesh, and questions typed in the
 editor that the script does not declare (12.4).
+
+When two behaviors move the same robot, the last command wins, as today. Combining them can be a library.
 
 ## 10. Swarm libraries written in Buzz
 
@@ -835,7 +864,8 @@ to a corner, reports with one number.
 | Age of the farthest robot, when selected | 7 steps | 11 steps | 11 steps |
 | Bytes per robot per step | 142 | 152 | 214 |
 
-The ages matched the real ones exactly. Spreading the reports everywhere, instead of towards the editor, gave an average
+The ages matched the real ones exactly. With half of the robots at half speed, they were wrong by up to 23 steps, which is
+why D22 exists. Spreading the reports everywhere, instead of towards the editor, gave an average
 age of 25 steps for 49 robots. I have not tried moving robots, late packets, or several editors.
 
 **Read-only.** The host program must allow observation. Changing variables or sending scripts through the mesh would let
@@ -868,3 +898,140 @@ None of them holds back M1.
 3. **Share of each packet (M5).** How much may the editor use? More means fresher data and less room for the script.
    With one report per step, which took about 60 bytes per robot, the average age for 49 robots was 42 steps instead of
    12. I propose to choose the default when the new wire format can be measured, and to let the host program change it.
+
+## 13. What was still missing
+
+These came from a last check of the plan for structural gaps. D22, D25 and D26 touch the C API or the message format, so
+they have to be in their first version.
+
+### 13.1 D22. Buzz learns how long a step is
+
+Buzz counts steps, and nobody tells it how long one is. "120 steps" is 12 seconds on a robot with 10 steps per second, and
+24 on one with 5. That breaks everything that passes ages between robots: expiring stigmergy (D14), the age of an answer
+(D15) and the editor (D20). In the experiment of 12.4, with half of the robots at half speed, ages were wrong by up to 23
+steps.
+
+```c
+buzzvm_set_step_time(vm, 0.1);             /* seconds; may change at every step */
+```
+
+```ruby
+wait(50)                                   # 50 steps, as in D8
+wait(seconds(5))                           # the number of steps that take 5 seconds on this robot
+claims.evaporate(seconds(12))              # 12 seconds on every robot
+```
+
+- Scripts still count in steps. `seconds()` converts, and everything shared between robots should use it.
+- Messages carry ages in real time, and each robot converts them to its own steps. No clocks are compared.
+- If the host program does not give the length, messages assume 0.1 s and `seconds()` is an error. With equal robots,
+  everything then works as if only steps existed. ARGoS and `bzzsim` always give it.
+
+Breaks nothing.
+
+### 13.2 D23. A step always ends
+
+`while(1) { }` in `step()` blocks the whole robot program: I tried it, and the program had to be killed. `failsafe()` does
+not help, because no error ever happens.
+
+```c
+buzzvm_set_limits(vm, 100000000, 64 << 20);     /* instructions per call from the host, bytes */
+```
+
+- Passing a limit is an error like any other: file, line and call trace, and then `failsafe()` runs, with a small
+  allowance of its own.
+- `pcall` cannot catch it. Otherwise a loop around `pcall` would go on forever.
+- Instructions are counted, not milliseconds, so a recorded run stops at the same place in the replay (D17).
+- The counter is checked only when the script jumps back or calls a function, so it costs little.
+- Off unless the host program sets it. ARGoS and `bzzsim` set it.
+
+Breaks nothing.
+
+### 13.3 D24. The compiler knows the robot
+
+`set_wheels` and `goto` come from the host program. The compiler cannot tell them from a typo such as `set_wheel`, so it
+either warns about every robot function or misses the typo. A small file describes the robot:
+
+```ruby
+# footbot.bzi
+function set_wheels(left, right)           # speed of the wheels, in cm/s
+function goto(x, y)                        # moves along a vector; its length is the speed, in cm/s
+var proximity                              # 24 readings: { .value, .angle }
+```
+
+```bash
+bzzc --robot footbot.bzi script.bzz
+```
+
+- It gives the warnings for unknown names and wrong numbers of arguments. The editor takes completion and help from it
+  (D18).
+- With several `--robot` options, the script must work on all of them. A name that only some robots have needs a test
+  first, such as `if(goto != nil)`.
+- It is optional, and it never changes the bytecode.
+- The host library can print the names a robot has registered, as a starting point for the file.
+
+Breaks nothing.
+
+### 13.4 D25. One library for the robot's side
+
+Every project writes the same code around the VM: read the packet, fill the queues, run a step, pack the answer, report
+errors. In ROSBuzz this file has 631 lines, in BuzzKH4 560. Each of them would also have to add `failsafe()`, recording,
+the editor, the step length and the limits.
+
+```c
+buzzhost_t h = buzzhost_new(&(struct buzzhost_config_s){
+   .robot       = 12,
+   .step_time   = 0.1,
+   .packet_size = 190,
+   .send        = my_send,                 /* give a packet to the radio */
+   .sensors     = my_sensors,              /* update the variables of the robot */
+   .stop        = my_stop                  /* stop the motors */
+});
+buzzhost_load(h, "script.bo", "script.bdb");
+/* when a packet arrives */
+buzzhost_receive(h, from, distance, azimuth, elevation, data, size);
+/* at every control step */
+buzzhost_step(h);
+```
+
+- It only uses the public C API. Existing projects can stay as they are, and move when they want the new features.
+- `bzzsim` and ARGoS use it first, so it is tested from the start.
+- **ROS 2:** ROSBuzz is a ROS 1 package, and ROS 1 is no longer supported. A ROS 2 node written with this library is the
+  example for everybody else. It shows how to connect a robot; it does not replace ROSBuzz.
+
+Breaks nothing.
+
+### 13.5 D26. Messages that say where they belong
+
+Today two swarms in the same room hear each other, and a function inside a message is only a number:
+
+- A Buzz function is sent as its position in the bytecode. A robot with another script runs whatever is there.
+- A C function is sent as its position in the list of registered functions. In ARGoS, `set_wheels` on a foot-bot has the
+  same position as `takeoff` on an eye-bot, even with the same script. (I read this in the code, I did not run it.)
+
+The new format (D5) changes this:
+
+- **Network number:** one byte after the version, set by the host program, 0 by default. Messages from another network are
+  dropped and counted. It is not called a swarm, because `swarm.create(1)` means something else.
+- **Buzz functions** carry the fingerprint of the script (5.1). With another script, the message is dropped and counted.
+- **C functions** are sent by name. If the robot does not have it, the message is dropped and counted.
+- **A flag for signed messages** is reserved and not used yet. It is needed before the editor may change real robots
+  (D20).
+
+Robots with different scripts can still talk to each other, as long as they do not send functions. The cost is one byte
+per message. Breaks nothing beyond D5.
+
+### 13.6 Open points
+
+None of them holds back M1.
+
+1. **Limit by default (M3).** 100 million instructions per step in ARGoS and `bzzsim`? A loop with a million iterations
+   takes about 15 million.
+2. **ROS 2 (M7).** Which robot or simulator for the example, and in this repository or in one of its own?
+
+### 13.7 The website
+
+It is published with the release, because earlier it would show features that do not exist yet. Most of the material comes
+from this plan: the robots spelling BUZZ, the libraries of section 10 with their full code, the scout mission of 11.1, and
+the swarm view. When M8 is done, the playground (11.4) becomes the front page.
+
+To decide before M7: where it lives, and whether it is for researchers, students or both.
