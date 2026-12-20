@@ -469,12 +469,17 @@ coherent release.
 |---|---|
 | M0 | Growing function list (fixed) |
 | M1 | `return` + newline; hidden lambda parameters; stray `}`; `and`/`or`/`not`; `-x^2`; global `var` and `return`; string escapes; names starting with `include`; repeated includes; script ending in a name; empty script; error positions |
-| M3 | Changing tables in `foreach`; native functions in `foreach`; `%`; division by zero; NaN; comparing functions; `t[{}]`; too few arguments; `clone`; ARGoS Reset and argument types |
+| M3 | Changing tables in `foreach`; native functions in `foreach`; `%`; division by zero; NaN; comparing functions; `t[{}]`; too few arguments; `clone`; ARGoS Reset and argument types; `buzzobj_eq()` on strings; `buzzobj_getuserdata()`; `buzzvm_tget()` error message; Qt state tree leak |
 | M4 | `gaussian`; `string.sub`; `tostring`; GSL aborts; library globals |
-| M5 | Delete then put; message order; endless queries; timestamps; tables over 255; conflict leak; double `onconflict`; corrupted packets; `swarm.id(n)`; `kin(n)`; `select(256)`; random seed |
+| M5 | Delete then put; message order; endless queries; timestamps; tables over 255; conflict leak; double `onconflict`; corrupted packets; `swarm.id(n)`; `kin(n)`; `select(256)`; random seed; freeing the old `onconflict` handler |
 | M7 | Debugger |
 
 Hidden lambda parameters need M3 as well when a function is called with too few arguments.
+
+Found while writing the API comments (2026-12-20), not in the review: `buzzobj_eq()` never finds two strings equal;
+`buzzobj_getuserdata()` uses a union member that does not exist; the `buzzvm_tget()` error passes an integer to `%s`;
+the Qt state tree never deletes the items it removes. `onconflict` and `onconflictlost` call `free()` on the old handler,
+which is still on the heap, so the collector frees it again: this may be the double `onconflict` of the review.
 
 ## 8. Risks
 
