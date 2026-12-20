@@ -1,0 +1,23 @@
+# Scripts whose output changes with the new compiler, and why. Each reason
+# names the entry of section 4.1 of doc/rewrite-plan.md it comes from.
+# Format: path from src/, then the reason.
+#
+# Crashes are not behavior a script can rely on: "crash fix" entries are fixes
+# of the M1 compiler bugs listed in section 7.
+testing/lang/bug_block_var.bzz           4.1 a var at the top level is global, also in a block (crash fix)
+testing/lang/bug_compare_value.bzz       4.2 a comparison can be used as a value (it was a syntax error)
+testing/lang/bug_empty_script.bzz        4.1 an empty script runs (the VM stopped with "pc out of range")
+testing/lang/bug_global_return.bzz       4.1 return outside a function is a syntax error (crash fix)
+testing/lang/bug_include_prefix.bzz      4.1 a name that starts with "include" is a name
+testing/lang/bug_include_twice.bzz       4.1 a file is included once
+testing/lang/bug_lambda_shadowing.bzz    4.1 lambda parameters that hide parent names
+testing/lang/bug_logic_precedence.bzz    4.1 operator precedence
+testing/lang/bug_negative_power.bzz      4.1 operator precedence: -2^2 is -4
+testing/lang/bug_number_literals.bzz     4.1 1.2.3 is a syntax error (it was read as 1.2)
+testing/lang/bug_return_newline.bzz      4.1 return alone on a line
+testing/lang/bug_short_circuit.bzz       4.1 short-circuiting
+testing/lang/bug_stray_brace.bzz         4.1 a stray } is an error
+testing/lang/bug_string_escapes.bzz      4.1 string escapes (the assembler broke on them)
+testing/lang/bug_var_after_function.bzz  crash fix: the parser used freed memory
+testing/testempty.bzz                    4.1 an empty script runs (the VM stopped with "pc out of range")
+testing/teststring.bzz                   4.1 a var at the top level is global, also in a block (crash fix)

@@ -7,7 +7,8 @@ A test is a .bzz file that says in comments how to run it and what to expect:
   #@ count                     ignore who printed what: compare "<count>x <line>",
                                sorted
   #@ compile-error             the script must not compile; the expected output
-                               is what the compiler says
+                               is what the compiler says, without the lines of
+                               the script it quotes under each message
   #@ timeout 60                seconds before giving up (default 20); sanitizer
                                builds get 10 times as much
   #@ xfail M3 reason           a known bug: the test must fail until milestone M3
@@ -19,9 +20,13 @@ A test is a .bzz file that says in comments how to run it and what to expect:
 
 Names of directories are removed from the output, and so is the robot id when
 there is only one robot.
+
+With --bzzparse and --bzzasm, the script is also compiled with them, and the
+files they produce must be the same as those of bzzc.
 """
 
 import argparse
+import filecmp
 import os
 import re
 import shlex
@@ -97,20 +102,30 @@ def execute(args, test):
     env["UBSAN_OPTIONS"] = "halt_on_error=1:" + env.get("UBSAN_OPTIONS", "")
     with tempfile.TemporaryDirectory(prefix="buzztest") as tmp:
         base = os.path.join(tmp, "t")
-        steps = [[args.bzzparse, args.script, base + ".basm"],
-                 [args.bzzasm, base + ".basm", base + ".bo", base + ".bdb"]]
-        for cmd in steps:
-            status, out = run(cmd, env, test["timeout"])
-            out = clean(out, False)
-            if status == "timeout" or status < 0 or "Sanitizer" in "".join(out):
-                return f"compiler crashed or hung ({status})", out
-            if status != 0:
-                if test["compile_error"]:
-                    ok = matches(test["expected"], out) if test["expected"] else True
-                    return None if ok else "wrong compiler message", out
-                return "does not compile", out
+        status, out = run([args.bzzc, "-b", base + ".bo", "-d", base + ".bdb", args.script],
+                          env, test["timeout"])
+        out = clean(out, False)
+        if status == "timeout" or status < 0 or "Sanitizer" in "".join(out):
+            return f"compiler crashed or hung ({status})", out
+        if status != 0:
+            if test["compile_error"]:
+                out = [line for line in out if re.match(r"^(\S+:\d+:\d+|bzzc): ", line)]
+                ok = matches(test["expected"], out) if test["expected"] else True
+                return None if ok else "wrong compiler message", out
+            return "does not compile", out
         if test["compile_error"]:
             return "compiles, but it should not", []
+        if args.bzzparse and args.bzzasm:
+            alt = os.path.join(tmp, "alt")
+            for cmd in ([args.bzzparse, args.script, alt + ".basm"],
+                        [args.bzzasm, alt + ".basm", alt + ".bo", alt + ".bdb"]):
+                status, out = run(cmd, env, test["timeout"])
+                if status != 0:
+                    return f"bzzc compiles it, but {os.path.basename(cmd[0])} fails ({status})", \
+                        clean(out, False)
+            for ext in (".bo", ".bdb"):
+                if not filecmp.cmp(base + ext, alt + ext, shallow=False):
+                    return f"bzzparse and bzzasm make a different {ext} file than bzzc", []
         status, out = run([args.bzzsim] + test["sim"] + [base + ".bo", base + ".bdb"],
                           env, test["timeout"])
     single = "-n" in test["sim"] and test["sim"][test["sim"].index("-n") + 1] == "1"
@@ -134,8 +149,9 @@ def main():
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("script")
-    p.add_argument("--bzzparse", required=True)
-    p.add_argument("--bzzasm", required=True)
+    p.add_argument("--bzzc", required=True)
+    p.add_argument("--bzzparse", help="also compile with bzzparse and bzzasm")
+    p.add_argument("--bzzasm")
     p.add_argument("--bzzsim", required=True)
     p.add_argument("-I", "--include", action="append", default=[])
     p.add_argument("--sanitized", action="store_true",

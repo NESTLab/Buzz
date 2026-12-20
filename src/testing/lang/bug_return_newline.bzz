@@ -1,5 +1,4 @@
 # A bare return must not take the next line as its value
-#@ xfail M1 return swallows the next statement
 function g() { log("g ran") return 7 }
 function f(x) {
   if(x) return

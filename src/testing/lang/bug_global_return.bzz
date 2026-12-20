@@ -1,6 +1,6 @@
 # return outside of a function is a syntax error
 #@ compile-error
-#@ xfail M1 it compiles, then crashes the VM
+#> bug_global_return.bzz:5:1: error: 'return' can only be used inside a function
 log("x")
 return
 log("y")

@@ -1,5 +1,4 @@
 # A comparison is an expression like any other
-#@ xfail M2 syntax error
 x = 2 == 2
 log(x)
 #> 1

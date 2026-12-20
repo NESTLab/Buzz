@@ -1,0 +1,5 @@
+# A runtime error in a table operation points to the operation
+t = nil
+x = 1
+y = t[x]
+#> /ERROR table_error_position.bzz:4:6:/

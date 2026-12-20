@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """Damages Buzz scripts or bytecode, and checks that nothing crashes or hangs.
 
-  fuzz_files.py --what script    --bzzparse P --bzzasm A files.bzz...
-  fuzz_files.py --what bytecode  --bzzparse P --bzzasm A --bzzsim S files.bzz...
+  fuzz_files.py --what script    --bzzc C [--bzzasm A] files.bzz...
+  fuzz_files.py --what bytecode  --bzzc C --bzzsim S files.bzz...
 
-Errors are fine, crashes are not. The first input that crashes is kept in the
+Errors are fine, crashes are not. With --bzzasm, the assembly of each damaged
+script that compiles is assembled again, and must give the same bytecode. The first input that crashes is kept in the
 current directory. Same seed, same inputs.
 """
 
 import argparse
+import filecmp
 import os
 import random
 import re
@@ -70,8 +72,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--what", choices=["script", "bytecode"], required=True)
-    p.add_argument("--bzzparse", required=True)
-    p.add_argument("--bzzasm", required=True)
+    p.add_argument("--bzzc", required=True)
+    p.add_argument("--bzzasm")
     p.add_argument("--bzzsim")
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("-n", "--iterations", type=int, default=200)
@@ -90,7 +92,7 @@ def main():
         good = []
         if args.what == "bytecode":
             for f in args.files:
-                if run([args.bzzparse, f, basm], env) or run([args.bzzasm, basm, bo, bdb], env):
+                if run([args.bzzc, "-b", bo, "-d", bdb, f], env):
                     continue
                 if os.path.exists(bo):
                     good.append((open(bo, "rb").read(), open(bdb, "rb").read()))
@@ -100,11 +102,15 @@ def main():
                 text = damage_script(open(rnd.choice(args.files)).read(), rnd)
                 with open(script, "w") as f:
                     f.write(text)
-                if os.path.exists(basm):
-                    os.remove(basm)
-                problem = run([args.bzzparse, script, basm], env)
-                if not problem and os.path.exists(basm):
-                    problem = run([args.bzzasm, basm, bo, bdb], env)
+                for f in (bo, bdb, basm):
+                    if os.path.exists(f):
+                        os.remove(f)
+                problem = run([args.bzzc, "-b", bo, "-d", bdb, "-a", basm, script], env)
+                if not problem and args.bzzasm and os.path.exists(bo):
+                    problem = run([args.bzzasm, basm, base + "2.bo", base + "2.bdb"], env)
+                    if not problem and not (filecmp.cmp(bo, base + "2.bo", shallow=False) and
+                                            filecmp.cmp(bdb, base + "2.bdb", shallow=False)):
+                        problem = "bzzasm makes different files from the assembly of bzzc"
                 culprit = script
             else:
                 code, debug = rnd.choice(good)

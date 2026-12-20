@@ -1,5 +1,4 @@
 # Escape sequences in strings
-#@ xfail M1 the assembler breaks on escapes
 log("a\tb")
 log("say \"hi\"")
 log("back\\slash")

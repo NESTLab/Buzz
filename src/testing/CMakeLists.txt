@@ -23,16 +23,11 @@ target_link_libraries(test_layer3_harness buzz GSL::gsl GSL::gslcblas)
 add_custom_command(
   OUTPUT  ${CMAKE_CURRENT_BINARY_DIR}/test_layer3.bo
   ${CMAKE_CURRENT_BINARY_DIR}/test_layer3.bdb
-  COMMAND ${CMAKE_COMMAND} -E env
-  BZZPARSE=$<TARGET_FILE:bzzparse>
-  BZZASM=$<TARGET_FILE:bzzasm>
-  ${CMAKE_BINARY_DIR}/utility/bzzc
+  COMMAND $<TARGET_FILE:bzzc>
   -b ${CMAKE_CURRENT_BINARY_DIR}/test_layer3.bo
   -d ${CMAKE_CURRENT_BINARY_DIR}/test_layer3.bdb
   ${CMAKE_CURRENT_SOURCE_DIR}/test_layer3.bzz
-  DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/test_layer3.bzz
-  ${CMAKE_BINARY_DIR}/utility/bzzc
-  bzzparse bzzasm
+  DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/test_layer3.bzz bzzc
 )
 
 add_custom_target(test_layer3_bzz ALL
@@ -53,8 +48,9 @@ target_link_libraries(testbuzzdict buzz)
 add_executable(testbuzzset testbuzzset.c)
 target_link_libraries(testbuzzset buzz)
 
-add_executable(testbuzzlex ../buzz/buzzlex.h ../buzz/buzzlex.c testbuzzlex.c)
-target_link_libraries(testbuzzlex buzz)
+add_executable(test_buzzc test_buzzc.c)
+target_link_libraries(test_buzzc buzzc buzz buzzdbg)
+add_test(NAME capi/compiler COMMAND test_buzzc WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 
 add_executable(testbuzzstrman testbuzzstrman.c)
 target_link_libraries(testbuzzstrman buzz)
@@ -98,14 +94,12 @@ function(_buzz_make_test _script)
   else(ARGN)
     buzz_make(${_script})
   endif(ARGN)
-  add_dependencies(${_script} bzzasm bzzdeasm bzzparse)
+  add_dependencies(${_script} bzzc)
 endfunction(_buzz_make_test)
 
 if(NOT CMAKE_CROSSCOMPILING)
   # Make sure only the locally compiled tools are used
-  set(BUZZ_COMPILER ${CMAKE_BINARY_DIR}/utility/bzzc)
-  set(BUZZ_PARSER ${CMAKE_BINARY_DIR}/buzz/bzzparse)
-  set(BUZZ_ASSEMBLER ${CMAKE_BINARY_DIR}/buzz/bzzasm)
+  set(BUZZ_COMPILER $<TARGET_FILE:bzzc>)
   set(BUZZ_BZZ_INCLUDE_DIR
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_SOURCE_DIR}
@@ -171,7 +165,8 @@ if(NOT CMAKE_CROSSCOMPILING)
   #
   find_program(BUZZ_PYTHON3 python3)
   if(BUZZ_PYTHON3)
-    set(_tools
+    set(_tools --bzzc $<TARGET_FILE:bzzc>)
+    set(_roundtrip
       --bzzparse $<TARGET_FILE:bzzparse>
       --bzzasm $<TARGET_FILE:bzzasm>)
     set(_sanitized "")
@@ -187,7 +182,7 @@ if(NOT CMAKE_CROSSCOMPILING)
       string(REPLACE ".bzz" "" _name ${_script})
       add_test(NAME ${_name}
         COMMAND ${BUZZ_PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/runtest.py
-        ${_tools} --bzzsim $<TARGET_FILE:bzzsim>
+        ${_tools} ${_roundtrip} --bzzsim $<TARGET_FILE:bzzsim>
         -I ${CMAKE_SOURCE_DIR} ${_sanitized}
         ${CMAKE_CURRENT_SOURCE_DIR}/${_script})
     endforeach(_script)
@@ -199,9 +194,8 @@ if(NOT CMAKE_CROSSCOMPILING)
     set(_knownbug ${BUZZ_PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/knownbug.py)
     file(GLOB _scripts lang/*.bzz)
     add_test(NAME fuzz/scripts
-      COMMAND ${_knownbug} "M1 the parser crashes"
-      ${BUZZ_PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/fuzz_files.py
-      --what script ${_tools} -I ${CMAKE_SOURCE_DIR} -n 200 ${_scripts})
+      COMMAND ${BUZZ_PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/fuzz_files.py
+      --what script ${_tools} --bzzasm $<TARGET_FILE:bzzasm> -I ${CMAKE_SOURCE_DIR} -n 200 ${_scripts})
     add_test(NAME fuzz/bytecode
       COMMAND ${_knownbug} "M3 bytecode is not checked"
       ${BUZZ_PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/fuzz_files.py

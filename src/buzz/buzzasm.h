@@ -22,6 +22,17 @@ extern "C" {
                        buzzdebug_t* dbg);
 
    /*
+    * Writes a string in double quotes, as assembly files store them.
+    * Escapes: \n \t \r \\ \" and \xNN for the other control characters.
+    * @param f Where to write.
+    * @param str The string.
+    * @param len Its length.
+    */
+   extern void buzz_asm_quote(FILE* f,
+                              const char* str,
+                              size_t len);
+
+   /*
     * Decompiles bytecode into an assembly file.
     * @param buf The buffer in which the bytecode is stored.
     * @param size The size of the bytecode buffer.

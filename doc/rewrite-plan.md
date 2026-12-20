@@ -2,7 +2,7 @@
 
 Status: decisions D1-D14 and D18-D26 accepted as written, D15-D17 in principle (2026-12-12 and 13). Open points: 10.5,
 11.5, 12.6, 13.6.
-M0 is done. M1 has not started: it waits for your go.
+M0 is done. M1 is built and tested (2026-12-20), not yet committed: it waits for your review.
 Base: `claude/eager-fermat` (6f2f38e), tagged `buzz-classic`. Working branch: `buzz2`.
 
 ## 1. Goals and rules
@@ -189,6 +189,10 @@ Operator precedence and short-circuiting; `return` alone on a line; lambda param
 are handled in order; `gaussian(s, m)` uses `m`; a file is included once; `clone()` rebinds methods; deleted stigmergy
 keys no longer count in `size()`.
 
+The other compiler bugs of M1 also change what some scripts do: a `var` in a block of the global code is global (it
+crashed the VM); `return` outside a function is an error (it crashed the VM); `1.2.3` is an error (it was read as `1.2`);
+a name that starts with `include` is a name; string escapes work; an empty script runs.
+
 ### 4.2 Additions (all are syntax or type errors today, except where D1-D3 apply)
 
 | Feature | Syntax | Milestone |
@@ -196,13 +200,13 @@ keys no longer count in `size()`.
 | Loop control | `break`, `continue` | M2 |
 | Local loop variable | `for(var i = 0, i < n, i += 1) { }` | M2 |
 | Compound assignment | `+= -= *= /= %=` | M2 |
-| Comparison as a value | `x = a == b` | M2 |
+| Comparison as a value | `x = a == b` | M1 (done) |
 | Choose a value | `c ? a : b` | M2 |
 | Default for `nil` | `x = v ?? 5` (0 is kept, unlike with `or`) | M2 |
 | Array literal | `[10, 20, 30]`, keys 0, 1, 2 | M2 |
 | Table literal | trailing comma; computed keys `{ [k] = v }` | M2 |
 | Numbers | `1e-3`, `0xFF`; overflow is an error | M2 |
-| Strings | working `\n \t \\ \" \xNN`; multi-line | M2 |
+| Strings | `\xNN` (`\n \t \\ \"` and multi-line strings work since M1) | M2 |
 | Local named functions | `function inner(a) { }` inside a function, as `api.md` already promises | M2 |
 | Default parameters | `function f(x, gain = 1.0)` | M2 |
 | Destructuring (D10) | `var {x, y} = pose.position` | M2 |
@@ -326,13 +330,45 @@ Two bugs are already fixed, because they made every script fail under the saniti
 
 ### M1. Compiler front end (about 3,700 lines; replaces 2,560)
 
-- [ ] Lexer, AST, Pratt parser, resolver, code generator for today's instructions. Same syntax as now.
-- [ ] `bzzparse`, `bzzasm`, `bzzdeasm`, `bzzc` on top of `libbuzzc`; correct string quoting in `.basm`.
-- [ ] Debug information with local variables and the script fingerprint (D18, D19).
-- [ ] Compare with the old compiler: run every script through both, on the old VM, and compare the output. Each
+- [x] Lexer, AST, Pratt parser, resolver, code generator for today's instructions. Same syntax as now.
+- [x] `bzzparse`, `bzzasm`, `bzzdeasm`, `bzzc` on top of `libbuzzc`; correct string quoting in `.basm`.
+- [x] Debug information with local variables and the script fingerprint (D18, D19).
+- [x] Compare with the old compiler: run every script through both, on the old VM, and compare the output. Each
       difference must match an entry in 4.1.
 
 **Done when:** all compiler bugs are closed, the fuzzer finds no crash, and error positions are right.
+
+Notes from M1:
+
+- `libbuzzc` is `src/buzz/buzzc*.c` (about 3,300 lines with `bzzc`), with the public header `buzzc.h`. `bzzc` is now a C program;
+  `bzzparse` and `bzzasm` give the same files as `bzzc`, and every language test checks it. `BZZPARSE` and `BZZASM` are
+  no longer used, and `BuzzConfig.cmake` no longer needs `bzzparse` and `bzzasm` to find Buzz.
+- **Fingerprint:** a 64-bit FNV-1a hash of the whole bytecode, stored in the `.bdb`. A debugger compares it with the hash
+  of the bytecode it runs. Today's bytecode has no room for it without breaking today's VMs, and it does not need it:
+  the hash is computed from the bytecode. So "the bytecode carries the same fingerprint" (5.1) moves to M3, with the
+  new bytecode format. **To confirm.**
+- `.bdb` version 2 starts with `BZDB` and holds files, positions, functions and local variables, in little endian.
+  `buzzdebug_fromfile()` still reads the old format. The format is in `assembler.md`.
+- Precedence, from loosest: `or`, `and`, `not`, comparisons, `+ -`, `* /`, `%`, unary `-`, `^`, shifts, `& |`, `!`.
+  Only the logical operators and unary minus moved; the rest is as in Buzz 1.
+- Two additions came for free, as they were syntax errors: comparisons as values (4.2), and reserved words after `.`
+  and as table keys (`t.if`, `{ .while = 1 }`).
+- String ids follow the order of the script, as in Buzz 1, because `foreach` visits tables in the order of the ids.
+  This can go when `foreach` follows insertion order (section 3, "Defaults unless you object").
+- Errors: up to 20 per run, each with its position and the line of the script. Nesting deeper than 1000 levels stops
+  the compilation.
+- Outside the compiler: table errors point to the table operation (`buzzvm_step` sets `oldpc`, one line), the
+  assembler no longer leaks its labels, and `buzzdebug_tofile()` returns 1 when it can't open the file (it returned 0,
+  which means success).
+- Comparison (`src/testing/compare`): 144 scripts, no unexpected difference. The 17 expected ones are in
+  `expected.txt`.
+- Fuzzing: 8,000 damaged scripts, 5,000 of them with the sanitizers and the leak checker, and hand-made extreme inputs:
+  no crash, hang or leak. `fuzz/scripts` now also checks that `bzzasm` rebuilds the same bytecode from the assembly.
+- Found and left for later: with `-DBUZZ_SANITIZE=ON`, `layer2`, `capi/set` and `capi/robots` fail on leaks that
+  were there before M1: `buzzvm_destroy()` does not free the error message, and `buzzset` leaks tree nodes.
+- Found and left for M3: when a function gets more arguments than it has parameters, the lambdas it creates read the
+  extra arguments instead of their own parameters (`lang/bug_extra_arguments_lambda`). Buzz 1 does the same; the VM
+  has no instruction to cut the local variables to a size.
 
 ### M2. Language, part 1: compile-time features (about 1,200 lines)
 

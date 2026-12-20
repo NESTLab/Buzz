@@ -1,110 +1,107 @@
-# Buzz Syntax BNF Specification
+# Buzz Syntax Specification
 
-For an example-driven explanation of the Buzz syntax, see the [Buzz API](../api.md). In what follows, we report a formal [Backus-Naur Form grammar](https://en.wikipedia.org/wiki/Backus%E2%80%93Naur_Form) specification.
+For an example-driven explanation of the Buzz syntax, see the [Buzz API](../api.md). This page gives the exact rules.
 
-## Tokens
+## Characters and words
 
-An **identifier** in Buzz is defined by this regular expression:
+* **Comments** start with `#` and end with the line.
+* **Names** match `[A-Za-z_][A-Za-z0-9_]*`. These words are reserved and can't be names: `var`, `nil`, `if`,
+  `else`, `function`, `return`, `for`, `while`, `and`, `or`, `not`, `include`. After a `.` and as table keys, they can be
+  used: `t.if` and `{ .while = 1 }` are fine.
+* **Numbers** are integers, such as `42`, or numbers with a decimal point, such as `4.2` or `4.`. Integers have 32 bits
+  and numbers with a point are single-precision floats. `1.2.3` is an error.
+* **Strings** are written in `'single'` or `"double"` quotes and can span several lines. In a string, `\n` is a new line,
+  `\t` a tab, and a backslash before any other character stands for that character: `\\`, `\"`, `\'`. A string can't
+  hold the zero byte.
+* **Operators and punctuation:** `+ - * / % ^ << >> & | ! == != < <= > >= = . , ; ( ) [ ] { }`.
 
-```
-[[:alpha:]_][[:alnum:]_]*
-```
+## Statements and new lines
 
-The recognized tokens are:
-
-| Token                                 | Id              |
-| ------------------------------------- | --------------- |
-| *identifier*                          | `TOKID`         |
-| *numeric constant*                    | `TOKCONST`      |
-| `'_string_'`, `"_string_"`            | `TOKSTRING`     |
-| `var`                                 | `TOKVAR`        |
-| `nil`                                 | `TOKNIL`        |
-| `if`                                  | `TOKIF`         |
-| `else`                                | `TOKELSE`       |
-| `function`                            | `TOKFUN`        |
-| `return`                              | `TOKRETURN`     |
-| `for`                                 | `TOKFOR`        |
-| `while`                               | `TOKWHILE`      |
-| `and`, `or`                           | `TOKLANDOR`     |
-| `not`                                 | `TOKLNOT`       |
-| `+`, `-`                              | `TOKADDSUB`     |
-| `*`, `/`                              | `TOKMULDIV`     |
-| `%`                                   | `TOKMOD`        |
-| `^`                                   | `TOKPOW`        |
-| `<<`, `>>`                            | `TOKLRSHIFT`    |
-| `&`, `\|`                              | `TOKBANDOR`     |
-| `!`                                   | `TOKBNOT`       |
-| `{`                                   | `TOKBLOCKOPEN`  |
-| `}`                                   | `TOKBLOCKCLOSE` |
-| `(`                                   | `TOKPAROPEN`    |
-| `)`                                   | `TOKPARCLOSE`   |
-| `[`                                   | `TOKIDXOPEN`    |
-| `]`                                   | `TOKIDXCLOSE`   |
-| `;`,`\n`                              | `TOKSTATEND`    |
-| `,`                                   | `TOKLISTSEP`    |
-| `=`                                   | `TOKASSIGN`     |
-| `.`                                   | `TOKDOT`        |
-| `<`, `<=`, `>`, `>=`, `==`, `!=`      | `TOKCMP`        |
+A statement ends where the next one can start: new lines and `;` separate statements, but a new line is not needed. A
+statement can span several lines, and `x = 1 y = 2` is two statements. There is one exception: `return` followed by a new
+line returns nothing, and the next line is the next statement.
 
 ## Grammar
-```
-  script             ::= statlist
-```
+
+`{ x }` means any number of `x`, `[ x ]` means an optional `x`.
 
 ```
-  statlist           ::= stat | statlist stat
-  stat               ::= <nil> | vardef | fundef | if | loop | command
+script     ::= { statement }
+statement  ::= ";"
+             | "var" NAME [ "=" expr ]
+             | "function" NAME "(" [ params ] ")" [ STRING ] block
+             | "if" "(" expr ")" body [ "else" body ]
+             | "while" "(" expr ")" body
+             | "for" "(" simple "," expr "," simple ")" body
+             | "return" [ expr ]
+             | "include" STRING
+             | simple
+simple     ::= target "=" expr | call
+target     ::= NAME | postfix "." key | postfix "[" expr "]"
+call       ::= postfix "(" [ args ] ")"
+body       ::= block | statement
+block      ::= "{" { statement } "}"
+params     ::= NAME { "," NAME }
+args       ::= expr { "," expr }
+
+expr       ::= prefix-op expr | expr binary-op expr | postfix
+postfix    ::= primary { "." key | "[" expr "]" | "(" [ args ] ")" }
+primary    ::= NAME | NUMBER | STRING | "nil" | "(" expr ")" | table | lambda
+table      ::= "{" [ field { "," field } ] "}"
+field      ::= "." ( key | NUMBER ) "=" expr
+key        ::= NAME | reserved word
+lambda     ::= "function" "(" [ params ] ")" block
 ```
 
-```
-  block              ::= TOKBLOCKOPEN statlist TOKBLOCKCLOSE
-```
+The string after the parameters of a named function is its documentation; it does nothing.
 
-```
-  vardef             ::= TOKVAR TOKID | TOKVAR TOKID assignment
-  fundef             ::= TOKFUN TOKID TOKPAROPEN idlist TOKPARCLOSE block
-  if                 ::= TOKIF TOKPAROPEN condition TOKPARCLOSE block endif
-  endif              ::= <nil> |  TOKELSE block
-  loop               ::= forloop | whileloop
-  forloop            ::= TOKFOR TOKPAROPEN idref TOKASSIGN expression TOKLISTSEP condition TOKLISTSEP idref TOKASSIGN expression TOKPARCLOSE block
-  whileloop          ::= TOKWHILE TOKPAROPEN condition TOKPARCLOSE block
-```
+## Operators
 
-```
-  conditionlist      ::= condition | conditionlist TOKLISTSEP condition
-  condition          ::= comparison | condition TOKLANDOR comparison | TOKLNOT condition
-  comparison         ::= expression | expression TOKCMP expression
-```
+From the loosest to the tightest:
 
-```
-  expression         ::= product | expression TOKADDSUB product
-  product            ::= modulo | product TOKMULDIV modulo
-  modulo             ::= power | modulo TOKMOD power
-  power              ::= bitshift powerrest
-  powerrest          ::= <nil> | TOKPOW power
-  bitshift           ::= bitwiseandor | operand TOKLRSHIFT bitwiseandor
-  bitwiseandor       ::= bitwisenot | bitwiseandor TOKBANDOR bitwisenot
-  bitwisenot         ::= operand | TOKBNOT bitwisenot
-  operand            ::= TOKNIL | TOKCONST | TOKSTRING | TOKPAROPEN condition TOKPARCLOSE | TOKADDSUB power | idref | lambda | tabledef
-```
+| Operators                      | Kind                  | Notes                                             |
+| ------------------------------ | --------------------- | ------------------------------------------------- |
+| `or`                           | binary, left to right | stops as soon as the result is known              |
+| `and`                          | binary, left to right | stops as soon as the result is known              |
+| `not`                          | prefix                | `not a == b` is `not (a == b)`                    |
+| `==` `!=` `<` `<=` `>` `>=`    | binary                | can't be chained: `a < b < c` is an error         |
+| `+` `-`                        | binary, left to right |                                                   |
+| `*` `/`                        | binary, left to right |                                                   |
+| `%`                            | binary, left to right |                                                   |
+| `-` `+`                        | prefix                | `-2^2` is `-(2^2)`                                |
+| `^`                            | binary, right to left | `2^3^2` is `2^(3^2)`                              |
+| `<<` `>>`                      | binary, left to right |                                                   |
+| `&` `\|`                       | binary, left to right | same level                                        |
+| `!`                            | prefix                | bitwise not                                       |
+| `.` `[]` `()`                  | postfix               | member, index, call                               |
 
-```
-  command            ::= idref | idref assignment | TOKRETURN expression
-  assignment         ::= TOKASSIGN expression
-```
+Comparisons, `and`, `or` and `not` give the integer 1 for true and 0 for false. A value is false if it is `nil` or the
+integer 0. A comparison is a value like any other: `x = a == b` is fine.
 
-```
-  tabledef           ::= TOKBLOCKOPEN TOKBLOCKCLOSE | TOKBLOCKOPEN tablefielddeflist TOKBLOCKCLOSE
-  tablefielddef      ::= TOKDOT TOKID assignment | TOKDOT TOKCONST assignment
-  tablefielddeflist  ::= tablefielddef | tablefielddeflist TOKLISTSEP tablefielddef
-```
+The bitwise and shift operators bind tighter than arithmetic, as in Buzz 1: `-2 & 3` is `-(2 & 3)`, and `1 + 2 << 1` is
+`1 + (2 << 1)`.
 
-```
-  idlist             ::= <nil> | TOKID | idlist TOKLISTSEP TOKID
-  idreflist          ::= idref | idreflist TOKLISTSEP idref
-  idref              ::= TOKID | idref TOKDOT TOKID | idref TOKIDXOPEN expression TOKIDXCLOSE | idref TOKPAROPEN conditionlist TOKPARCLOSE
-```
+## Names and scopes
 
-```
-  lambda             ::= TOKFUN TOKPAROPEN idlist TOKPARCLOSE block
-```
+* In the global code of a script, outside functions, `var x` and `x = ...` set global variables, also inside `if`,
+  `while` and `for`.
+* In a function, the parameters and the variables declared with `var` are local. A `var` lasts until the end of the
+  block that declares it. A function can't declare the same name twice.
+* A name that is not a local variable is global: assigning it sets a global variable.
+* Each function has the local variable `self` (see the [API](../api.md)).
+* A lambda gets a copy of the local variables of the function that creates it, as they are when it is created. Its
+  parameters and its `var` can have the names of these variables, and hide them.
+* `function name() {}` is allowed only in the global code, outside blocks. Inside a function, write
+  `var name = function() {}`.
+* `return` is allowed only in a function.
+
+## Included files
+
+`include "file.bzz"` runs the statements of the file at that point. The file is looked for as given (relative to the
+current directory), then in each directory of the environment variable `BUZZ_INCLUDE_PATH` (separated by `:`), then in
+the directories given to `bzzc -I`. A file is included only once, even if several files include it.
+
+## Limits
+
+* The script can't be nested more than 1000 levels deep: parentheses, blocks, or a chain of more than 1000 operators.
+* A script, with its included files, can use at most 65535 different strings and global names.

@@ -5,8 +5,6 @@ include_directories(${ARGOS_INCLUDE_DIRS})
 link_directories(${ARGOS_LIBRARY_DIR})
 link_libraries(${ARGOS_LDFLAGS})
 set(ARGOS_BUZZ_SOURCES
-  ../buzzlex.h      ../buzzlex.c
-  ../buzzparser.h   ../buzzparser.c
   ../buzzasm.h      ../buzzasm.c
   ../buzzdebug.h    ../buzzdebug.c
   buzz_controller.h buzz_controller.cpp)

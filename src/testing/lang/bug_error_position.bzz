@@ -1,7 +1,6 @@
 # A runtime error points to the statement that caused it
-#@ xfail M1 it points to the next token
 a = {}
 b = a + 1
 
 c = 5
-#> /ERROR bug_error_position.bzz:4:/
+#> /ERROR bug_error_position.bzz:3:7:/

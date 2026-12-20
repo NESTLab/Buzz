@@ -1,0 +1,6 @@
+# Errors in the characters of the script
+#@ compile-error
+#> compile_lex_errors.bzz:5:7: error: unexpected character '$'
+#> compile_lex_errors.bzz:6:5: error: this string has no closing "
+x = 1 $ 2
+y = "abc

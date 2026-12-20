@@ -1,17 +1,4 @@
 #
-# Process file bzzc
-#
-configure_file(
-  bzzc.in
-  ${CMAKE_BINARY_DIR}/utility/bzzc
-  @ONLY)
-install(
-  FILES ${CMAKE_BINARY_DIR}/utility/bzzc
-  DESTINATION bin
-  PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
-
-
-#
 # Configuration file for pkg-config
 #
 configure_file(

@@ -722,6 +722,8 @@ buzzvm_state buzzvm_step(buzzvm_t vm) {
    if(vm->state != BUZZVM_STATE_READY) return vm->state;
    /* Execute GC */
    buzzheap_gc(vm);
+   /* If this instruction fails, oldpc points to it */
+   vm->oldpc = vm->pc;
    /* Fetch instruction and (potential) argument */
    uint8_t instr = vm->bcode[vm->pc];
    /* Execute instruction */

@@ -1,5 +1,5 @@
 # A script that ends with a name is a syntax error, not a crash
 #@ compile-error
-#@ xfail M1 the parser crashes
+#> bug_name_at_end.bzz:5:1: error: this does nothing: expected a function call or an assignment
 f = function() { return 1 }
 f

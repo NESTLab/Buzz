@@ -1,0 +1,28 @@
+# Each syntax error is reported where it is, and the compiler goes on after it
+#@ compile-error
+x = (1 + 2
+t = {.a = 1,}
+foo bar
+v = 1 2
+c = 1 < 2 < 3
+log("a" "b")
+else log(2)
+var 5 = 1
+for(i = 0; i < 3; i = i + 1) { log(i) }
+if(x == ) {
+  log(1)
+}
+}
+s = t.5
+#> compile_syntax_errors.bzz:4:1: error: expected ')' to close the parenthesis, found 't'
+#> compile_syntax_errors.bzz:4:13: error: expected '.key = value' in the table, found '}'
+#> compile_syntax_errors.bzz:5:5: error: expected a function call or an assignment, found 'bar'
+#> compile_syntax_errors.bzz:6:7: error: this does nothing: expected a function call or an assignment
+#> compile_syntax_errors.bzz:7:11: error: comparisons can't be chained: write 'a < b and b < c'
+#> compile_syntax_errors.bzz:8:9: error: expected ',' or ')' in the arguments, found a string
+#> compile_syntax_errors.bzz:9:1: error: this 'else' has no matching 'if'
+#> compile_syntax_errors.bzz:10:5: error: expected a name after var, found '5'
+#> compile_syntax_errors.bzz:11:10: error: expected ',' after the first part of for, found ';'
+#> compile_syntax_errors.bzz:12:9: error: expected an expression, found ')'
+#> compile_syntax_errors.bzz:15:1: error: this '}' has no matching '{'
+#> compile_syntax_errors.bzz:16:7: error: expected a name after '.', found '5'

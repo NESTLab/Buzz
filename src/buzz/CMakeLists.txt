@@ -32,7 +32,8 @@ add_library(buzz SHARED
   buzzvm.h buzzvm.c)
 target_link_libraries(buzz m GSL::gsl GSL::gslcblas)
 install(TARGETS buzz LIBRARY DESTINATION lib)
-install(DIRECTORY . DESTINATION include/buzz FILES_MATCHING PATTERN "*.h")
+install(DIRECTORY . DESTINATION include/buzz FILES_MATCHING PATTERN "*.h"
+  PATTERN "buzzc_int.h" EXCLUDE)
 
 #
 # Buzz debugging library
@@ -42,6 +43,27 @@ add_library(buzzdbg SHARED
   buzzdebug.h buzzdebug.c)
 target_link_libraries(buzzdbg buzz)
 install(TARGETS buzzdbg LIBRARY DESTINATION lib)
+
+#
+# Buzz compiler library
+#
+add_library(buzzc SHARED
+  buzzc.h buzzc_int.h
+  buzzc.c
+  buzzc_util.c
+  buzzc_lex.c
+  buzzc_parse.c
+  buzzc_resolve.c
+  buzzc_gen.c)
+target_link_libraries(buzzc buzz buzzdbg)
+install(TARGETS buzzc LIBRARY DESTINATION lib)
+
+#
+# Compile bzzc
+#
+add_executable(bzzc buzzc_main.c)
+target_link_libraries(bzzc buzzc buzz buzzdbg)
+install(TARGETS bzzc RUNTIME DESTINATION bin)
 
 #
 # Compile bzzasm
@@ -60,8 +82,8 @@ install(TARGETS bzzdeasm RUNTIME DESTINATION bin)
 #
 # Compile bzzparse
 #
-add_executable(bzzparse buzzlex.h buzzlex.c buzzparser.h buzzparser.c buzzparse.c)
-target_link_libraries(bzzparse buzz)
+add_executable(bzzparse buzzparse.c)
+target_link_libraries(bzzparse buzzc buzz buzzdbg)
 install(TARGETS bzzparse RUNTIME DESTINATION bin)
 
 #

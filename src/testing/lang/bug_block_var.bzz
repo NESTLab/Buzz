@@ -1,5 +1,4 @@
 # A variable in a block outside of a function
-#@ xfail M1 the VM crashes
 if(1) {
   var y = 3
   log(y)

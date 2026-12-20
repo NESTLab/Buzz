@@ -1,7 +1,6 @@
 /*
  * Buzz includes
  */
-#include "../buzzparser.h"
 #include "buzz_controller.h"
 #include "buzz_loop_functions.h"
 #include "buzz_qt_main_window.h"

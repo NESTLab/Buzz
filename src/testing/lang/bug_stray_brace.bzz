@@ -1,6 +1,6 @@
 # An extra closing brace is an error; today the rest of the file is ignored
 #@ compile-error
-#@ xfail M1 the rest of the file is silently dropped
+#> bug_stray_brace.bzz:5:27: error: this '}' has no matching '{'
 log("before")
 function f() { return 1 } }
 log("after")

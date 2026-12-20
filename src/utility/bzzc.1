@@ -21,13 +21,21 @@ uploaded on the robot.  The file \fIscript.bdb\fR is located on the
 machine used by the developer to debug/monitor the robots. Optionally,
 \fBbzzc\fR can also create the Buzz assembly file. This occurs when
 the option \fB-a\fR is specified.
+.P
+Included files are looked for as written, relative to the current
+directory, then in the directories of \fBBUZZ_INCLUDE_PATH\fR, then in
+those given with \fB-I\fR. Each file is included only once.
 .SH OPTIONS
 .TP
 \fB\-v|--version\fR
 Shows version information
 .TP
+\fB\-h|--help\fR
+Shows the options
+.TP
 \fB\-I|--include \fIpath1:path2:...:pathN\fR
-Append the given paths to \fBBUZZ_INCLUDE_PATH\fR
+Also look for included files in these directories, after those of
+\fBBUZZ_INCLUDE_PATH\fR
 .TP
 \fB\-b|--bytecode \fIscript.bo
 Set explicitly the bytecode file name
@@ -42,12 +50,12 @@ Set explicitly the assembly file name
 .B BUZZ_INCLUDE_PATH
 A colon-separated list of paths in which include files are searched
 for during compilation
-.TP
-.B BZZPARSE
-The full path to the \fBbzzparse\fR(1) command.
-.TP
-.B BZZASM
-The full path to the \fBbzzasm\fR(1) command.
+.SH DIAGNOSTICS
+Errors are written to the standard error as
+\fIfile\fB:\fIline\fB:\fIcolumn\fB: error: \fImessage\fR, followed by
+the line of the script and a \fB^\fR under the column. Up to 20
+errors are reported in one run. The exit status is 0 if the script
+compiles, 1 otherwise.
 .SH SEE ALSO
 .BR bzzparse (1)
 .BR bzzasm (1)

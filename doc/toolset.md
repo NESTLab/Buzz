@@ -2,12 +2,12 @@
 
 ![](diagrams/toolset.png)
 
-The most common use of the Buzz toolset is to compile a Buzz script into bytecode executable by the [Buzz Virtual Machine](concepts/vm.md). As shown in the above image, the process is composed two sequential transformations:
+The most common use of the Buzz toolset is to compile a Buzz script into bytecode executable by the [Buzz Virtual Machine](concepts/vm.md). The `bzzc` command does it in one step. The same work can be done in two steps, to look at the [assembly code](technical-specifications/assembler.md) in between, as shown in the above image:
 
-  * The `bzzparse` command translates the input script into [assembly code](technical-specifications/assembler.md).
+  * The `bzzparse` command translates the input script into assembly code.
   * The `bzzasm` command compiles the annotated assembly code into bytecode, and produces an extra file that contains debug information.
 
-Since it would be tedious to manually execute two commands every time a script is to be compiled, the toolset also offers a command called `bzzc` that manages the compilation process automatically.
+Both ways give the same files. The compiler is also a C library, `libbuzzc` (header `buzz/buzzc.h`), for programs that compile scripts themselves.
 
 The fourth tool, called `bzzdeasm`, produces an annotated assembly file from the bytecode and the debug information.
 
@@ -18,24 +18,28 @@ The fourth tool, called `bzzdeasm`, produces an annotated assembly file from the
 bzzc [options] <file.bzz>
 ```
 
-This command combines `bzzparse` and `bzzasm`. It takes as input a script `file.bzz` and produces two files: `file.bo` (the bytecode file), and `file.bdb` (the debugging information file).
+This command compiles a script `file.bzz` into two files: `file.bo` (the bytecode file), and `file.bdb` (the debugging information file).
 
-`bzzc` honors `BUZZ_INCLUDE_PATH` like `bzzparse`.
+Errors are written as `file:line:column: error: message`, followed by the line of the script and a `^` under the column. `bzzc` reports several errors in one run, up to 20.
 
-In addition, it is possible to specify the path of `bzzparse` and `bzzasm` with the environment variables `BZZPARSE` and `BZZASM`, respectively. This is usually not necessary, as `bzzc` looks for these paths automatically. This feature was added to make seamless support of automated build systems like [CMake](https://cmake.org/) possible.
+Included files are looked for as written, relative to the current directory, then in the directories of `BUZZ_INCLUDE_PATH`, then in those given with `-I`.
 
 The `bzzc` command accepts the following options:
 
-  * `-I|--include path1:path2:...:pathN`: specifies a list of include paths to append to `BUZZ_INCLUDE_PATH`
+  * `-I|--include path1:path2:...:pathN`: specifies a list of include paths, searched after `BUZZ_INCLUDE_PATH`
   * `-b|--bytecode file.bo`: specifies an explicit name for the bytecode file
   * `-d|--debug file.bdb`: specifies an explicit name for the debugging information file
+  * `-a|--asm file.basm`: also writes the assembly code
   * `-h|--help`: shows help on the command line
+  * `-v|--version`: shows the version
+
+Older versions of `bzzc` called `bzzparse` and `bzzasm`, found through the variables `BZZPARSE` and `BZZASM`. They are no longer used.
 
 <a name="bzzparse"></a>
 ## bzzparse
 
 ```bash
-bzzparse <infile.bzz> <outfile.basm>
+bzzparse <infile.bzz> <outfile.basm> [strings.bst]
 ```
 
 This command compiles the Buzz script `infile.bzz` into an [assembly code](technical-specifications/assembler.md) file `outfile.basm`. The assembly code is [annotated with debug information](technical-specifications/assembler.md#debugging_information) that specifies, for each instruction, the corresponding position in the original script file, as well as in any included files.
@@ -45,6 +49,8 @@ This command compiles the Buzz script `infile.bzz` into an [assembly code](techn
 ```bash
 export BUZZ_INCLUDE_PATH=path1:path2:...:pathN
 ```
+
+The optional file `strings.bst` lists strings, one per line, that get the first string ids, in that order.
 
 <a name="bzzasm"></a>
 ## bzzasm

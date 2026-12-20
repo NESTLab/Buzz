@@ -23,16 +23,48 @@ extern "C" {
    };
    typedef struct buzzdebug_entry_s* buzzdebug_entry_t;
 
+   /*
+    * Not used: replaced by buzzdebug_function_s. Kept so that code that names it compiles.
+    */
    struct buzzdebug_fep_entry_s {
-      /* Bytecode offset where the function starts */
       int64_t off;
-      /* Function name, NULL for anonymous functions */
       char* fname;
-      /* Docstring associated with this function, or NULL */
       char* docstring;
-      /* Parameter names */
       buzzdarray_t params;
    };
+
+   /*
+    * A function of the script.
+    */
+   struct buzzdebug_function_s {
+      /* Its name: that of the variable or key it was assigned to, "<lambda>" or "<script>" */
+      char* name;
+      /* Offset of its first instruction */
+      int32_t entry;
+      /* Offset after its last instruction */
+      int32_t end;
+   };
+   typedef struct buzzdebug_function_s* buzzdebug_function_t;
+
+   /*
+    * A local variable of the script. Inside nested functions, the variables of the enclosing
+    * functions are listed again, with the range of the nested function. When two visible
+    * variables have the same name, the one with the higher slot hides the other.
+    */
+   struct buzzdebug_local_s {
+      /* Its name */
+      char* name;
+      /* Its position in the activation record of the function */
+      uint32_t slot;
+      /* First offset where it exists */
+      int32_t from;
+      /* Offset after the last one where it exists */
+      int32_t to;
+   };
+   typedef struct buzzdebug_local_s* buzzdebug_local_t;
+
+   /* Version of the debug information files written by buzzdebug_tofile() */
+#define BUZZDEBUG_FILE_VERSION 2
 
    /*
     * Definition of the buzz debug data structure.
@@ -44,10 +76,16 @@ extern "C" {
       buzzdict_t off2script;
       /* Script -> offset information */
       buzzdict_t script2off;
-      /* Function entry points */
+      /* Not used, always NULL: see functions */
       buzzdarray_t feps;
       /* Breakpoint list */
       buzzdarray_t breakpoints;
+      /* Functions (buzzdebug_function_t), in the order they were added */
+      buzzdarray_t functions;
+      /* Local variables (buzzdebug_local_t), in the order they were added */
+      buzzdarray_t locals;
+      /* Fingerprint of the bytecode this information is about; 0 if unknown */
+      uint64_t fingerprint;
    };
    typedef struct buzzdebug_s* buzzdebug_t;
 
@@ -64,8 +102,8 @@ extern "C" {
    extern void buzzdebug_destroy(buzzdebug_t* dbg);
 
    /*
-    * Parses a debug info file and fills into the given data structure.
-    * The debug structure is erased before being filled.
+    * Reads a debug information file into the given data structure.
+    * Reads the current format and the one of Buzz before version 2, which has only positions.
     * @param dbg The debug structure.
     * @param fname The file to read from.
     * @returns 1 if no error, 0 otherwise.
@@ -74,14 +112,72 @@ extern "C" {
                                  const char* fname);
 
    /*
-    * Writes the content of a debug data structure to file.
-    * The target file is truncated before being written into.
+    * Writes the content of a debug data structure to file, in the format of version
+    * BUZZDEBUG_FILE_VERSION. The target file is truncated before being written into.
     * @param fname The file to write into.
     * @param dbg The debug structure.
-    * @returns 1 if no error, 0 otherwise.
+    * @returns 0 if no error, 1 otherwise.
     */
    extern int buzzdebug_tofile(const char* fname,
                                buzzdebug_t dbg);
+
+   /*
+    * Adds a function.
+    * @param dbg The debug data structure.
+    * @param name The name of the function.
+    * @param entry The offset of its first instruction.
+    * @param end The offset after its last instruction.
+    */
+   extern void buzzdebug_function_add(buzzdebug_t dbg,
+                                      const char* name,
+                                      int32_t entry,
+                                      int32_t end);
+
+   /*
+    * Returns the function that contains an offset, or NULL.
+    * @param dbg The debug data structure.
+    * @param offset The bytecode offset.
+    */
+   extern buzzdebug_function_t buzzdebug_function_at(buzzdebug_t dbg,
+                                                     int32_t offset);
+
+   /*
+    * Adds a local variable.
+    * @param dbg The debug data structure.
+    * @param name The name of the variable.
+    * @param slot Its position in the activation record.
+    * @param from The first offset where it exists.
+    * @param to The offset after the last one where it exists.
+    */
+   extern void buzzdebug_local_add(buzzdebug_t dbg,
+                                   const char* name,
+                                   uint32_t slot,
+                                   int32_t from,
+                                   int32_t to);
+
+   /*
+    * Finds the local variables that are visible at an offset, without those hidden by
+    * another variable with the same name. They are sorted by slot.
+    * @param dbg The debug data structure.
+    * @param offset The bytecode offset.
+    * @param buf Where to put them.
+    * @param max The size of buf.
+    * @return The number of visible variables, which can be more than max.
+    */
+   extern uint32_t buzzdebug_locals_at(buzzdebug_t dbg,
+                                       int32_t offset,
+                                       buzzdebug_local_t* buf,
+                                       uint32_t max);
+
+   /*
+    * Computes the fingerprint of a bytecode (64-bit FNV-1a of all its bytes).
+    * Compare it with the field fingerprint to know whether debug information matches a
+    * bytecode.
+    * @param bcode The bytecode.
+    * @param size Its size.
+    */
+   extern uint64_t buzzdebug_fingerprint_bcode(const uint8_t* bcode,
+                                               uint32_t size);
 
    /*
     * Sets the given debug information for a specific bytecode offset.
@@ -255,6 +351,32 @@ extern "C" {
  * @param dbg The debug data structure.
  */
 #define buzzdebug_breakpoint_clear(dbg) buzzdarray_clear(dbg->breakpoints, 5)
+
+/*
+ * Returns the number of functions.
+ * @param dbg The debug data structure.
+ */
+#define buzzdebug_function_count(dbg) buzzdarray_size((dbg)->functions)
+
+/*
+ * Returns a function.
+ * @param dbg The debug data structure.
+ * @param idx The index, from 0 to buzzdebug_function_count()-1.
+ */
+#define buzzdebug_function_get(dbg, idx) buzzdarray_get((dbg)->functions, idx, buzzdebug_function_t)
+
+/*
+ * Returns the number of local variables.
+ * @param dbg The debug data structure.
+ */
+#define buzzdebug_local_count(dbg) buzzdarray_size((dbg)->locals)
+
+/*
+ * Returns a local variable.
+ * @param dbg The debug data structure.
+ * @param idx The index, from 0 to buzzdebug_local_count()-1.
+ */
+#define buzzdebug_local_get(dbg, idx) buzzdarray_get((dbg)->locals, idx, buzzdebug_local_t)
 
 /*
  * Returns the number of breakpoints currently set.

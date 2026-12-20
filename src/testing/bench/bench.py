@@ -28,9 +28,8 @@ def times(build, sim, runs):
                 if line.startswith("#@ sim"):
                     options = shlex.split(line[6:])
             base = os.path.join(tmp, "t")
-            for cmd in ([f"{build}/buzz/bzzparse", script, base + ".basm"],
-                        [f"{build}/buzz/bzzasm", base + ".basm", base + ".bo", base + ".bdb"]):
-                subprocess.run(cmd, env=env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run([f"{build}/buzz/bzzc", "-b", base + ".bo", "-d", base + ".bdb", script],
+                           env=env, check=True, stdout=subprocess.DEVNULL)
             best = None
             for _ in range(runs):
                 start = time.perf_counter()

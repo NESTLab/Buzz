@@ -1,0 +1,15 @@
+# Errors found after parsing: names, and where statements can be
+#@ compile-error
+function f(a, a) { return a }
+function g() {
+  var x = 1
+  var x = 2
+  function h() {}
+}
+if(1) { function k() {} }
+return 3
+#> compile_scope_errors.bzz:3:15: error: the parameter 'a' appears twice
+#> compile_scope_errors.bzz:6:7: error: 'x' is already declared in this function
+#> compile_scope_errors.bzz:7:12: error: function h() is defined inside another function; write 'var h = function(...) { ... }'
+#> compile_scope_errors.bzz:9:18: error: function k() is defined inside a block; define it outside
+#> compile_scope_errors.bzz:10:1: error: 'return' can only be used inside a function

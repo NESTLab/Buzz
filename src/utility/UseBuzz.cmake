@@ -23,15 +23,13 @@
 # 1. the environment variable BUZZ_INCLUDE_PATH
 # 2. the CMake variable BUZZ_BZZ_INCLUDE_DIR
 #
-# The Buzz tools are assumed already detected through
-# FindBuzz.cmake. However, you can also manually set following the
-# CMake variables:
+# The Buzz compiler is assumed already detected through
+# FindBuzz.cmake. However, you can also manually set the following
+# CMake variable:
 #
 # ::
 #
 #   BUZZ_COMPILER: the full path to bzzc
-#   BUZZ_PARSER: the full path to bzzparse
-#   BUZZ_ASSEMBLER: the full path to bzzasm
 #
 # Examples Usages:
 #
@@ -58,9 +56,9 @@
 #
 function(buzz_make _SCRIPT)
   # Make sure tool paths have been set
-  if("${BUZZ_COMPILER}" STREQUAL "" OR "${BUZZ_PARSER}" STREQUAL "" OR "${BUZZ_ASSEMBLER}" STREQUAL "")
+  if("${BUZZ_COMPILER}" STREQUAL "")
     message(FATAL_ERROR "buzz_make('${_SCRIPT}'): use Find_Package(Buzz) to look for Buzz tools before calling buzz_make().")
-  endif("${BUZZ_COMPILER}" STREQUAL "" OR "${BUZZ_PARSER}" STREQUAL "" OR "${BUZZ_ASSEMBLER}" STREQUAL "")
+  endif("${BUZZ_COMPILER}" STREQUAL "")
   # Make sure _SCRIPT ends with .bzz
   get_filename_component(_buzz_make_EXT "${_SCRIPT}" EXT)
   if(NOT _buzz_make_EXT STREQUAL ".bzz")
@@ -101,10 +99,7 @@ function(buzz_make _SCRIPT)
   endif(_buzz_make_INCLUDES)
   add_custom_command(
     OUTPUT "${_buzz_make_BYTECODE}" "${_buzz_make_BASM}" "${_buzz_make_DEBUG}"
-    COMMAND ${CMAKE_COMMAND} -E env
-    "BZZPARSE=${BUZZ_PARSER}"
-    "BZZASM=${BUZZ_ASSEMBLER}"
-    "${BUZZ_COMPILER}"
+    COMMAND "${BUZZ_COMPILER}"
     ${_buzz_make_BUZZ_INCLUDE_PATH}
     -b "${_buzz_make_BYTECODE}"
     -d "${_buzz_make_DEBUG}"

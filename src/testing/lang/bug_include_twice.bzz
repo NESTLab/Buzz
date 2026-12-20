@@ -1,5 +1,4 @@
 # A file included along two paths is included once
-#@ xfail M1 it runs twice
 include "include/left.bzz"
 include "include/right.bzz"
 log("done")

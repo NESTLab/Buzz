@@ -15,6 +15,8 @@ include ARGoS.
 | `swarm/` | Neighbors, messages, stigmergy, swarms: many robots, with lost and late messages |
 | `swarm/lib/` | Swarm libraries, used by the tests |
 | `test_capi.c` | The C API, used in the way ROSBuzz, BuzzKH4 and ARGoS use it |
+| `test_buzzc.c` | The compiler library and the debug information |
+| `compare/` | The compiler against the one of Buzz 1 (see below) |
 | `fuzz/` | Damaged scripts, bytecode and messages |
 | `bench/` | Speed: `bench.py --build DIR [--than OTHER_DIR]` |
 | `sim/` | `bzzsim`, the simulator that runs the scripts. `bzzsim -h` lists its options |
@@ -31,7 +33,19 @@ function check() { log("I hear ", neighbors.count(), " robot") }
 #> 2x I hear 1 robot
 ```
 
-`runtest.py --help` describes the format.
+`runtest.py --help` describes the format. Each script is compiled with `bzzc`, and also with `bzzparse` and `bzzasm`,
+which must give the same files.
+
+## Comparing with the Buzz 1 compiler
+
+```bash
+python3 compare/compare_compilers.py --build BUILD_DIR
+```
+
+This builds the compiler of Buzz 1 from its sources in git (commit `6f2f38e`), compiles every script of the
+repository with both compilers, runs them on the same VM, and compares what they print. Each difference must be listed
+in `compare/expected.txt`, with the entry of section 4.1 of `doc/rewrite-plan.md` that explains it. With `-v` it also
+shows where the positions of runtime errors moved.
 
 ## Known bugs
 

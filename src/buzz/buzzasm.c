@@ -91,16 +91,104 @@
 /****************************************/
 /****************************************/
 
+/* The entries of a dictionary are freed by its destroy function: key, data and string */
 void strkeydstryf(const void* key, void* data, void* params) {
    free(*(char**)key);
+   free((void*)key);
+   free(data);
 }
 
 void strdatadstryf(const void* key, void* data, void* params) {
    free(*(char**)data);
+   free((void*)key);
+   free(data);
 }
 
 /****************************************/
 /****************************************/
+
+void buzz_asm_quote(FILE* f, const char* s, size_t len) {
+   fputc('"', f);
+   for(size_t i = 0; i < len; ++i) {
+      unsigned char ch = (unsigned char)s[i];
+      if(ch == '"' || ch == '\\') fprintf(f, "\\%c", ch);
+      else if(ch == '\n') fputs("\\n", f);
+      else if(ch == '\t') fputs("\\t", f);
+      else if(ch == '\r') fputs("\\r", f);
+      else if(ch < 32 || ch == 127) fprintf(f, "\\x%02x", ch);
+      else fputc(ch, f);
+   }
+   fputc('"', f);
+}
+
+/*
+ * Reads a string written by buzz_asm_quote(); s points after the opening quote.
+ * The result replaces s. Returns 0 if the string is malformed.
+ */
+static int buzz_asm_unquote(char* s) {
+   char* d = s;
+   while(*s && *s != '"') {
+      if(*s != '\\') { *d++ = *s++; continue; }
+      ++s;
+      switch(*s) {
+         case 'n':  *d++ = '\n'; ++s; break;
+         case 't':  *d++ = '\t'; ++s; break;
+         case 'r':  *d++ = '\r'; ++s; break;
+         case '\\': *d++ = '\\'; ++s; break;
+         case '"':  *d++ = '"';  ++s; break;
+         case 'x': {
+            if(!isxdigit((unsigned char)s[1]) || !isxdigit((unsigned char)s[2])) return 0;
+            char hex[3] = { s[1], s[2], 0 };
+            char ch = (char)strtol(hex, NULL, 16);
+            if(ch == 0) return 0;
+            *d++ = ch;
+            s += 3;
+            break;
+         }
+         default:
+            return 0;
+      }
+   }
+   if(*s != '"') return 0;
+   *d = 0;
+   return 1;
+}
+
+/*
+ * Reads the debug information after '|': line,column,file name
+ */
+static void buzz_asm_debuginfo(buzzdebug_t dbg, char* debuginfo, uint32_t offset) {
+   if(!debuginfo || !*debuginfo) return;
+   char* line = strsep(&debuginfo, ",");
+   char* col = strsep(&debuginfo, ",");
+   /* The file name is the rest of the line, commas included */
+   char* srcfname = debuginfo;
+   if(!srcfname || !*srcfname) return;
+   size_t l = strlen(srcfname);
+   if(l > 0 && srcfname[l-1] == '\n') srcfname[l-1] = 0;
+   buzzdebug_info_set(dbg, offset,
+                      line ? strtol(line, NULL, 10) : 0,
+                      col ? strtol(col, NULL, 10) : 0,
+                      srcfname);
+}
+
+/*
+ * A debug directive: .function name @entry @end, or .local name slot @from @to
+ */
+struct buzz_asm_directive_s {
+   int local;
+   char* name;
+   uint32_t slot;
+   char* lab1;
+   char* lab2;
+};
+
+static void buzz_asm_directive_destroy(uint32_t pos, void* data, void* params) {
+   struct buzz_asm_directive_s* d = (struct buzz_asm_directive_s*)data;
+   free(d->name);
+   free(d->lab1);
+   free(d->lab2);
+}
 
 struct buzz_asm_info_s {
    const char* fname;
@@ -157,6 +245,10 @@ int buzz_asm(const char* fname,
                                      buzzdict_int32keyhash,
                                      buzzdict_int32keycmp,
                                      strdatadstryf);
+   /* Debug directives, resolved with the labels */
+   buzzdarray_t directives = buzzdarray_new(10,
+                                            sizeof(struct buzz_asm_directive_s),
+                                            buzz_asm_directive_destroy);
    /* Make new debug data structure */
    *dbg = buzzdebug_new();
    /* Open file */
@@ -186,10 +278,16 @@ int buzz_asm(const char* fname,
       while(isspace(*trimline)) ++trimline;
       /* Skip empty lines and comment lines */
       if(*trimline == 0 || *trimline == '#') continue;
-      /* Is the line a string? */
-      if(*trimline == '\'') {
+      /* Is the line a string? 'raw text (old format) or "quoted text" */
+      if(*trimline == '\'' || *trimline == '"') {
+         char quote = *trimline;
          ++trimline;
-         trimline[strlen(trimline)-1] = 0;
+         size_t tl = strlen(trimline);
+         if(tl > 0 && trimline[tl-1] == '\n') trimline[tl-1] = 0;
+         if(quote == '"' && !buzz_asm_unquote(trimline)) {
+            fprintf(stderr, "ERROR: %s:%zu malformed string\n", fname, lineno);
+            return 2;
+         }
          size_t l = strlen(trimline) + 1;
          bcode_resize(l);
          strcpy((char*)(*buf + *size), trimline);
@@ -209,25 +307,43 @@ int buzz_asm(const char* fname,
          *size += sizeof(uint16_t);
          continue;
       }      
+      /* Is the line a debug directive? */
+      if(*trimline == '.') {
+         struct buzz_asm_directive_s d = { 0, NULL, 0, NULL, NULL };
+         char* rest = trimline + 1;
+         char* kind = strsep(&rest, " \t");
+         if(strcmp(kind, "function") == 0) {
+            d.local = 0;
+         }
+         else if(strcmp(kind, "local") == 0) {
+            d.local = 1;
+         }
+         else {
+            fprintf(stderr, "ERROR: %s:%zu unknown directive \".%s\"\n", fname, lineno, kind);
+            return 2;
+         }
+         char* name = strsep(&rest, " \t");
+         char* slot = d.local ? strsep(&rest, " \t") : "0";
+         char* lab1 = strsep(&rest, " \t");
+         char* lab2 = strsep(&rest, " \t");
+         if(!name || !slot || !lab1 || !lab2 || !*name || !*lab1 || !*lab2) {
+            fprintf(stderr, "ERROR: %s:%zu incomplete directive\n", fname, lineno);
+            return 2;
+         }
+         d.name = strdup(name);
+         d.slot = strtoul(slot, NULL, 10);
+         d.lab1 = strdup(lab1);
+         d.lab2 = strdup(lab2);
+         buzzdarray_push(directives, &d);
+         continue;
+      }
       /* Is the line a label? */
       if(*trimline == '@') {
          /* Parse label and debug info */
          char* labelinfo = strsep(&trimline, "|\n");
-         char* debuginfo = strsep(&trimline, "|\n");
+         char* debuginfo = strsep(&trimline, "\n");
          /* Add debug information, if any */
-         if(debuginfo && *debuginfo) {
-            /* Parse line and column data */
-            char* line = strsep(&debuginfo, ",\n");
-            char* col = strsep(&debuginfo, ",\n");
-            char* srcfname = strsep(&debuginfo, ",\n");
-            if(srcfname) {
-               uint64_t l = 0;
-               uint64_t c = 0;
-               if(line) l = strtol(line, NULL, 10);
-               if(col)  c = strtol(col, NULL, 10);
-               buzzdebug_info_set(*dbg, *size, l, c, srcfname);
-            }
-         }
+         buzz_asm_debuginfo(*dbg, debuginfo, *size);
          /* Remove trailing space from label info */
          endc = labelinfo + strlen(labelinfo) - 1;
          while(endc > labelinfo && isspace(*endc)) --endc;
@@ -239,23 +355,11 @@ int buzz_asm(const char* fname,
       }
       /* Fetch the instruction */
       char* instrinfo = strsep(&trimline, "|\n");
-      char* debuginfo = strsep(&trimline, "|\n");
+      char* debuginfo = strsep(&trimline, "\n");
       char* instr = strsep(&instrinfo, " \n\t");
       char* argstr = strsep(&instrinfo, " \n\t");
       /* Add debug information, if any */
-      if(debuginfo && *debuginfo) {
-         /* Parse line and column data */
-         char* line = strsep(&debuginfo, ",\n");
-         char* col = strsep(&debuginfo, ",\n");
-         char* srcfname = strsep(&debuginfo, ",\n");
-         if(srcfname) {
-            uint64_t l = 0;
-            uint64_t c = 0;
-            if(line) l = strtol(line, NULL, 10);
-            if(col)  c = strtol(col, NULL, 10);
-            buzzdebug_info_set(*dbg, *size, l, c, srcfname);
-         }
-      }
+      buzz_asm_debuginfo(*dbg, debuginfo, *size);
       /* Interpret the instruction */
       noarg_instr(BUZZVM_INSTR_NOP);
       noarg_instr(BUZZVM_INSTR_DONE);
@@ -322,6 +426,20 @@ int buzz_asm(const char* fname,
       .retval = 0
    };
    buzzdict_foreach(labsubs, buzz_asm_labsub, &state);
+   /* Resolve the labels of the debug directives */
+   for(uint32_t i = 0; i < buzzdarray_size(directives) && state.retval == 0; ++i) {
+      const struct buzz_asm_directive_s* d = &buzzdarray_get(directives, i, struct buzz_asm_directive_s);
+      const int32_t* p1 = buzzdict_get(labpos, &d->lab1, int32_t);
+      const int32_t* p2 = buzzdict_get(labpos, &d->lab2, int32_t);
+      if(!p1 || !p2) {
+         fprintf(stderr, "ERROR: %s: unknown label \"%s\"\n", fname, p1 ? d->lab2 : d->lab1);
+         state.retval = 2;
+      }
+      else if(d->local) buzzdebug_local_add(*dbg, d->name, d->slot, *p1, *p2);
+      else buzzdebug_function_add(*dbg, d->name, *p1, *p2);
+   }
+   buzzdarray_destroy(&directives);
+   (*dbg)->fingerprint = buzzdebug_fingerprint_bcode(*buf, *size);
    /* Cleanup */
    free(rawline);
    buzzdict_destroy(&labpos);
@@ -369,7 +487,8 @@ int buzz_deasm(const uint8_t* buf,
    long int c = 0;
    for(; (c < count) && (i < size); ++c) {
       /* Print string */
-      fprintf(fd, "'%s\n", ((char*)buf + i));
+      buzz_asm_quote(fd, (const char*)buf + i, strnlen((const char*)buf + i, size - i));
+      fprintf(fd, "\n");
       /* Advance to first character of next string */
       while(*(buf + i) != 0) ++i;
       ++i;

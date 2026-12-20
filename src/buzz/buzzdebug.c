@@ -71,6 +71,18 @@ void buzzdebug_fnames_destroy(void* data, void* params) {
 /****************************************/
 /****************************************/
 
+static void buzzdebug_function_destroyf(uint32_t pos, void* data, void* params) {
+   buzzdebug_function_t f = *(buzzdebug_function_t*)data;
+   free(f->name);
+   free(f);
+}
+
+static void buzzdebug_local_destroyf(uint32_t pos, void* data, void* params) {
+   buzzdebug_local_t l = *(buzzdebug_local_t*)data;
+   free(l->name);
+   free(l);
+}
+
 buzzdebug_t buzzdebug_new() {
    /* Make room for the debug information structure */
    buzzdebug_t x = (buzzdebug_t)malloc(sizeof(struct buzzdebug_s));
@@ -94,6 +106,11 @@ buzzdebug_t buzzdebug_new() {
                                 buzzdebug_script2off_destroyf);
    /* Make list of breakpoints */
    x->breakpoints = buzzdarray_new(5, sizeof(int32_t), NULL);
+   /* Make lists of functions and local variables */
+   x->functions = buzzdarray_new(10, sizeof(buzzdebug_function_t), buzzdebug_function_destroyf);
+   x->locals = buzzdarray_new(10, sizeof(buzzdebug_local_t), buzzdebug_local_destroyf);
+   x->fingerprint = 0;
+   x->feps = NULL;
    return x;
 }
 
@@ -102,6 +119,8 @@ buzzdebug_t buzzdebug_new() {
 
 void buzzdebug_destroy(buzzdebug_t* dbg) {
    buzzdarray_destroy(&(*dbg)->breakpoints);
+   buzzdarray_destroy(&(*dbg)->functions);
+   buzzdarray_destroy(&(*dbg)->locals);
    buzzdict_destroy(&(*dbg)->off2script);
    buzzdict_destroy(&(*dbg)->script2off);
    buzzset_destroy(&(*dbg)->fnames);
@@ -112,83 +131,333 @@ void buzzdebug_destroy(buzzdebug_t* dbg) {
 /****************************************/
 /****************************************/
 
+/*
+ * Debug information files.
+ *
+ * Version 2 (all numbers little endian):
+ *
+ *   "BZDB"  u16 version  u16 0  u64 fingerprint of the bytecode
+ *   u32 count, then for each source file:     u16 length, name
+ *   u32 count, then for each position:        u32 offset, u32 line, u32 column, u32 file index
+ *   u32 count, then for each function:        i32 entry, i32 end, u16 length, name
+ *   u32 count, then for each local variable:  i32 from, i32 to, u32 slot, u16 length, name
+ *
+ * Before version 2 the file had no header: only positions, each as
+ *   u32 offset, u64 line, u64 column, u16 length, file name
+ * in the byte order of the machine.
+ */
+
+#define BUZZDEBUG_MAGIC "BZDB"
+
+/*
+ * A buffer being read, with bounds checks.
+ */
+struct buzzdebug_reader_s {
+   const uint8_t* p;
+   const uint8_t* end;
+   int ok;
+};
+
+static uint64_t buzzdebug_read_uint(struct buzzdebug_reader_s* r, int bytes) {
+   if(!r->ok || r->end - r->p < bytes) { r->ok = 0; return 0; }
+   uint64_t v = 0;
+   for(int i = 0; i < bytes; ++i) v |= (uint64_t)r->p[i] << (8 * i);
+   r->p += bytes;
+   return v;
+}
+
+/* Reads a string of at most 65535 bytes; returns a new string or NULL */
+static char* buzzdebug_read_str(struct buzzdebug_reader_s* r) {
+   uint16_t len = (uint16_t)buzzdebug_read_uint(r, 2);
+   if(!r->ok || r->end - r->p < len) { r->ok = 0; return NULL; }
+   char* s = (char*)malloc(len + 1);
+   memcpy(s, r->p, len);
+   s[len] = 0;
+   r->p += len;
+   return s;
+}
+
+static int buzzdebug_read_v2(buzzdebug_t dbg, const uint8_t* buf, size_t size) {
+   struct buzzdebug_reader_s r = { buf + 4, buf + size, 1 };
+   uint16_t version = (uint16_t)buzzdebug_read_uint(&r, 2);
+   buzzdebug_read_uint(&r, 2);
+   if(version != 2) return 0;
+   dbg->fingerprint = buzzdebug_read_uint(&r, 8);
+   /* Files */
+   uint32_t nfiles = (uint32_t)buzzdebug_read_uint(&r, 4);
+   if(!r.ok || nfiles > (size_t)(r.end - r.p) / 2) return 0;
+   char** files = (char**)calloc(nfiles ? nfiles : 1, sizeof(char*));
+   for(uint32_t i = 0; i < nfiles && r.ok; ++i) files[i] = buzzdebug_read_str(&r);
+   /* Positions */
+   uint32_t n = (uint32_t)buzzdebug_read_uint(&r, 4);
+   if(r.ok && n > (size_t)(r.end - r.p) / 16) r.ok = 0;
+   for(uint32_t i = 0; i < n && r.ok; ++i) {
+      int32_t off = (int32_t)buzzdebug_read_uint(&r, 4);
+      uint32_t line = (uint32_t)buzzdebug_read_uint(&r, 4);
+      uint32_t col = (uint32_t)buzzdebug_read_uint(&r, 4);
+      uint32_t f = (uint32_t)buzzdebug_read_uint(&r, 4);
+      if(f >= nfiles) r.ok = 0;
+      if(r.ok) buzzdebug_info_set(dbg, off, line, col, files[f]);
+   }
+   for(uint32_t i = 0; i < nfiles; ++i) free(files[i]);
+   free(files);
+   /* Functions */
+   n = (uint32_t)buzzdebug_read_uint(&r, 4);
+   if(r.ok && n > (size_t)(r.end - r.p) / 10) r.ok = 0;
+   for(uint32_t i = 0; i < n && r.ok; ++i) {
+      int32_t entry = (int32_t)buzzdebug_read_uint(&r, 4);
+      int32_t end = (int32_t)buzzdebug_read_uint(&r, 4);
+      char* name = buzzdebug_read_str(&r);
+      if(r.ok) buzzdebug_function_add(dbg, name, entry, end);
+      free(name);
+   }
+   /* Local variables */
+   n = (uint32_t)buzzdebug_read_uint(&r, 4);
+   if(r.ok && n > (size_t)(r.end - r.p) / 14) r.ok = 0;
+   for(uint32_t i = 0; i < n && r.ok; ++i) {
+      int32_t from = (int32_t)buzzdebug_read_uint(&r, 4);
+      int32_t to = (int32_t)buzzdebug_read_uint(&r, 4);
+      uint32_t slot = (uint32_t)buzzdebug_read_uint(&r, 4);
+      char* name = buzzdebug_read_str(&r);
+      if(r.ok) buzzdebug_local_add(dbg, name, slot, from, to);
+      free(name);
+   }
+   return r.ok;
+}
+
+static int buzzdebug_read_v1(buzzdebug_t dbg, const uint8_t* buf, size_t size) {
+   const uint8_t* p = buf;
+   const uint8_t* end = buf + size;
+   char* srcfname = NULL;
+   while(end - p >= 22) {
+      uint32_t offset;
+      uint64_t line, col;
+      uint16_t srcfnlen;
+      memcpy(&offset, p, 4);
+      memcpy(&line, p + 4, 8);
+      memcpy(&col, p + 12, 8);
+      memcpy(&srcfnlen, p + 20, 2);
+      p += 22;
+      if(end - p < srcfnlen) break;
+      srcfname = (char*)realloc(srcfname, srcfnlen + 1);
+      memcpy(srcfname, p, srcfnlen);
+      srcfname[srcfnlen] = 0;
+      p += srcfnlen;
+      buzzdebug_info_set(dbg, offset, line, col, srcfname);
+   }
+   free(srcfname);
+   return p == end;
+}
+
 int buzzdebug_fromfile(buzzdebug_t dbg,
                        const char* fname) {
-   /* Open file */
+   /* Read the whole file */
    FILE* fd = fopen(fname, "rb");
    if(!fd) return 0;
-   /* Keep reading until you reach the end of the data or an error */
-   uint32_t offset;
-   uint64_t line, col;
-   uint16_t srcfnlen, srcfnlenmax = 512;
-   char* srcfname = (char*)malloc(srcfnlenmax);
-   /* char fepmark; */
-   while(!feof(fd) && !ferror(fd)) {
-      /* Read fields */
-      if(fread(&offset,   sizeof(offset),   1, fd) == 1 &&
-         fread(&line,     sizeof(line),     1, fd) == 1 &&
-         fread(&col,      sizeof(col),      1, fd) == 1 &&
-         fread(&srcfnlen, sizeof(srcfnlen), 1, fd) == 1) {
-         /* Read source file name, resizing buffer if necessary */
-         if(srcfnlen > srcfnlenmax) {
-            srcfnlenmax = srcfnlen + 1;
-            srcfname = realloc(srcfname, srcfnlenmax);
-         }
-         if(fread(srcfname, 1, srcfnlen, fd) == srcfnlen) {
-            srcfname[srcfnlen] = 0;
-            buzzdebug_info_set(dbg, offset, line, col, srcfname);
-         }
-         /* Read fields */
-         /* if(fread(&fepmark, sizeof(fepmark), 1, fd) == 1 && */
-         /*    fepmark > 0) { */
-         /* } */
+   size_t cap = 4096, size = 0;
+   uint8_t* buf = (uint8_t*)malloc(cap);
+   while(1) {
+      if(size == cap) {
+         cap *= 2;
+         buf = (uint8_t*)realloc(buf, cap);
       }
+      size_t n = fread(buf + size, 1, cap - size, fd);
+      size += n;
+      if(n == 0) break;
    }
    int err = ferror(fd);
-   free(srcfname);
    fclose(fd);
-   return err ? 0 : 1;
+   int ok = 0;
+   if(!err) {
+      if(size >= 4 && memcmp(buf, BUZZDEBUG_MAGIC, 4) == 0)
+         ok = buzzdebug_read_v2(dbg, buf, size);
+      else
+         ok = buzzdebug_read_v1(dbg, buf, size);
+   }
+   free(buf);
+   return ok;
 }
 
 /****************************************/
 /****************************************/
 
-struct buzzdebug_entry_dump_info_s {
+struct buzzdebug_writer_s {
    FILE* fd;
-   int ok; /* 1 if no error, 0 otherwise */
+   int ok;
 };
 
-void buzzdebug_entry_dump(const void* key, void* data, void* params) {
-   /* Get data */
-   struct buzzdebug_entry_dump_info_s* i = (struct buzzdebug_entry_dump_info_s*)params;
-   buzzdebug_entry_t e = *(buzzdebug_entry_t*)data;
-   /* Make sure no error occurred */
-   if(i->ok) {
-      /* Write data */
-      uint16_t strfnlen = strlen(e->fname);
-      if(fwrite(key,       sizeof(uint32_t), 1, i->fd) < 1 ||
-         fwrite(&e->line,  sizeof(uint64_t), 1, i->fd) < 1 ||
-         fwrite(&e->col,   sizeof(uint64_t), 1, i->fd) < 1 ||
-         fwrite(&strfnlen, sizeof(uint16_t), 1, i->fd) < 1 ||
-         fwrite(e->fname,  1, strfnlen, i->fd) < strfnlen)
-         i->ok = 0;
-   }
+static void buzzdebug_write_uint(struct buzzdebug_writer_s* w, uint64_t v, int bytes) {
+   uint8_t b[8];
+   for(int i = 0; i < bytes; ++i) b[i] = (uint8_t)(v >> (8 * i));
+   if(w->ok && fwrite(b, 1, bytes, w->fd) != (size_t)bytes) w->ok = 0;
+}
+
+static void buzzdebug_write_str(struct buzzdebug_writer_s* w, const char* s) {
+   size_t len = strlen(s);
+   if(len > UINT16_MAX) len = UINT16_MAX;
+   buzzdebug_write_uint(w, len, 2);
+   if(w->ok && fwrite(s, 1, len, w->fd) != len) w->ok = 0;
+}
+
+/* Collects positions, to write them in the order of the offsets */
+struct buzzdebug_pos_s {
+   int32_t offset;
+   buzzdebug_entry_t e;
+};
+
+struct buzzdebug_collect_s {
+   struct buzzdebug_pos_s* pos;
+   uint32_t n;
+   const char** files;
+   uint32_t nfiles;
+};
+
+static void buzzdebug_collect_pos(const void* key, void* data, void* params) {
+   struct buzzdebug_collect_s* c = (struct buzzdebug_collect_s*)params;
+   c->pos[c->n].offset = *(const int32_t*)key;
+   c->pos[c->n].e = *(buzzdebug_entry_t*)data;
+   ++c->n;
+}
+
+static void buzzdebug_collect_file(void* data, void* params) {
+   struct buzzdebug_collect_s* c = (struct buzzdebug_collect_s*)params;
+   c->files[c->nfiles++] = *(const char**)data;
+}
+
+static int buzzdebug_pos_cmp(const void* a, const void* b) {
+   int32_t x = ((const struct buzzdebug_pos_s*)a)->offset;
+   int32_t y = ((const struct buzzdebug_pos_s*)b)->offset;
+   return (x > y) - (x < y);
 }
 
 int buzzdebug_tofile(const char* fname,
                      buzzdebug_t dbg) {
-   /* Open file */
    FILE* fd = fopen(fname, "wb");
-   if(!fd) return 0;
-   /* Write entries */
-   struct buzzdebug_entry_dump_info_s i = {
-      .fd = fd,
-      .ok = 1
-   };
-   buzzdict_foreach(dbg->off2script, buzzdebug_entry_dump, &i);
-   /* Close file */
-   fclose(fd);
-   return i.ok ? 0 : 1;
+   if(!fd) return 1;
+   struct buzzdebug_writer_s w = { fd, 1 };
+   /* Positions in the order of the offsets, files in alphabetical order */
+   struct buzzdebug_collect_s c;
+   c.pos = (struct buzzdebug_pos_s*)malloc((buzzdict_size(dbg->off2script) + 1) * sizeof(struct buzzdebug_pos_s));
+   c.n = 0;
+   c.files = (const char**)malloc((buzzset_size(dbg->fnames) + 1) * sizeof(char*));
+   c.nfiles = 0;
+   buzzdict_foreach(dbg->off2script, buzzdebug_collect_pos, &c);
+   buzzset_foreach(dbg->fnames, buzzdebug_collect_file, &c);
+   qsort(c.pos, c.n, sizeof(struct buzzdebug_pos_s), buzzdebug_pos_cmp);
+   /* Header */
+   if(fwrite(BUZZDEBUG_MAGIC, 1, 4, fd) != 4) w.ok = 0;
+   buzzdebug_write_uint(&w, BUZZDEBUG_FILE_VERSION, 2);
+   buzzdebug_write_uint(&w, 0, 2);
+   buzzdebug_write_uint(&w, dbg->fingerprint, 8);
+   /* Files */
+   buzzdebug_write_uint(&w, c.nfiles, 4);
+   for(uint32_t i = 0; i < c.nfiles; ++i) buzzdebug_write_str(&w, c.files[i]);
+   /* Positions */
+   buzzdebug_write_uint(&w, c.n, 4);
+   for(uint32_t i = 0; i < c.n; ++i) {
+      uint32_t f = 0;
+      while(f < c.nfiles && strcmp(c.files[f], c.pos[i].e->fname) != 0) ++f;
+      buzzdebug_write_uint(&w, (uint32_t)c.pos[i].offset, 4);
+      buzzdebug_write_uint(&w, c.pos[i].e->line, 4);
+      buzzdebug_write_uint(&w, c.pos[i].e->col, 4);
+      buzzdebug_write_uint(&w, f, 4);
+   }
+   free(c.pos);
+   free(c.files);
+   /* Functions */
+   buzzdebug_write_uint(&w, buzzdarray_size(dbg->functions), 4);
+   for(uint32_t i = 0; i < buzzdarray_size(dbg->functions); ++i) {
+      buzzdebug_function_t f = buzzdebug_function_get(dbg, i);
+      buzzdebug_write_uint(&w, (uint32_t)f->entry, 4);
+      buzzdebug_write_uint(&w, (uint32_t)f->end, 4);
+      buzzdebug_write_str(&w, f->name);
+   }
+   /* Local variables */
+   buzzdebug_write_uint(&w, buzzdarray_size(dbg->locals), 4);
+   for(uint32_t i = 0; i < buzzdarray_size(dbg->locals); ++i) {
+      buzzdebug_local_t l = buzzdebug_local_get(dbg, i);
+      buzzdebug_write_uint(&w, (uint32_t)l->from, 4);
+      buzzdebug_write_uint(&w, (uint32_t)l->to, 4);
+      buzzdebug_write_uint(&w, l->slot, 4);
+      buzzdebug_write_str(&w, l->name);
+   }
+   if(fclose(fd) != 0) w.ok = 0;
+   return w.ok ? 0 : 1;
+}
+
+/****************************************/
+/****************************************/
+
+void buzzdebug_function_add(buzzdebug_t dbg,
+                            const char* name,
+                            int32_t entry,
+                            int32_t end) {
+   buzzdebug_function_t f = (buzzdebug_function_t)malloc(sizeof(struct buzzdebug_function_s));
+   f->name = strdup(name);
+   f->entry = entry;
+   f->end = end;
+   buzzdarray_push(dbg->functions, &f);
+}
+
+buzzdebug_function_t buzzdebug_function_at(buzzdebug_t dbg,
+                                           int32_t offset) {
+   for(uint32_t i = 0; i < buzzdarray_size(dbg->functions); ++i) {
+      buzzdebug_function_t f = buzzdebug_function_get(dbg, i);
+      if(f->entry <= offset && offset < f->end) return f;
+   }
+   return NULL;
+}
+
+void buzzdebug_local_add(buzzdebug_t dbg,
+                         const char* name,
+                         uint32_t slot,
+                         int32_t from,
+                         int32_t to) {
+   buzzdebug_local_t l = (buzzdebug_local_t)malloc(sizeof(struct buzzdebug_local_s));
+   l->name = strdup(name);
+   l->slot = slot;
+   l->from = from;
+   l->to = to;
+   buzzdarray_push(dbg->locals, &l);
+}
+
+uint32_t buzzdebug_locals_at(buzzdebug_t dbg,
+                             int32_t offset,
+                             buzzdebug_local_t* buf,
+                             uint32_t max) {
+   uint32_t n = 0;
+   for(uint32_t i = 0; i < buzzdarray_size(dbg->locals); ++i) {
+      buzzdebug_local_t l = buzzdebug_local_get(dbg, i);
+      if(offset < l->from || offset >= l->to) continue;
+      /* Is it hidden by another visible variable with the same name, or does it hide one? */
+      int hidden = 0;
+      for(uint32_t j = 0; j < buzzdarray_size(dbg->locals); ++j) {
+         buzzdebug_local_t o = buzzdebug_local_get(dbg, j);
+         if(o == l || offset < o->from || offset >= o->to) continue;
+         if(strcmp(o->name, l->name) == 0 &&
+            (o->slot > l->slot || (o->slot == l->slot && j < i))) { hidden = 1; break; }
+      }
+      if(hidden) continue;
+      /* Insert sorted by slot */
+      uint32_t k = n < max ? n : max;
+      while(k > 0 && buf[k-1]->slot > l->slot) {
+         if(k < max) buf[k] = buf[k-1];
+         --k;
+      }
+      if(k < max) buf[k] = l;
+      ++n;
+   }
+   return n;
+}
+
+uint64_t buzzdebug_fingerprint_bcode(const uint8_t* bcode,
+                                     uint32_t size) {
+   uint64_t h = 14695981039346656037ull;
+   for(uint32_t i = 0; i < size; ++i) {
+      h ^= bcode[i];
+      h *= 1099511628211ull;
+   }
+   return h;
 }
 
 /****************************************/
@@ -449,48 +718,19 @@ void buzzdebug_stack_dump(buzzvm_t vm,
 /****************************************/
 /****************************************/
 
-static int buzzdebug_backtrace_feps_cmp(const void* a,
-                                        const void* b) {
-   /* Convert parameters to actual type */
-   struct buzzdebug_fep_entry_s* fep1 =
-      (struct buzzdebug_fep_entry_s*)a;
-   struct buzzdebug_fep_entry_s* fep2 =
-      (struct buzzdebug_fep_entry_s*)b;
-   /* Element is found if fep1's offset is greater than fep2's offset */
-   return fep1->off > fep2->off;
-}
-
 void buzzdebug_backtrace_entry(uint32_t idx,
                                buzzdebug_t dbg,
                                uint32_t pc,
                                FILE* stream) {
    fprintf(stream, "#%u: ", idx);
-   /* Look for the pc of the function entry point */
-   struct buzzdebug_fep_entry_s test = {
-      .off = pc,
-      .fname = NULL,
-      .params = NULL
-   };   
-   uint32_t i = buzzdarray_find(dbg->feps,
-                                buzzdebug_backtrace_feps_cmp,
-                                &test);
-   if(i == 0) {
-      fprintf(stream, "<function entry point for offset %u not found>\n", pc);
+   buzzdebug_function_t f = buzzdebug_function_at(dbg, (int32_t)pc);
+   if(!f) {
+      fprintf(stream, "<function for offset %u not found>\n", pc);
       return;
    }
-   const struct buzzdebug_fep_entry_s* fep =
-      buzzdarray_get(dbg->feps, i-1, struct buzzdebug_fep_entry_s*);
-   /* Print the entry */
-   fprintf(stream, "%s(", fep->fname);
-   if(!buzzdarray_isempty(fep->params)) {
-      fprintf(stream, ", %s",
-              buzzdarray_get(fep->params, 0, char*));
-      for(i = 1; i < buzzdarray_size(fep->params); ++i) {
-         fprintf(stream, ", %s",
-                 buzzdarray_get(fep->params, i, char*));
-      }
-   }
-   fprintf(stream, ")\n");
+   const buzzdebug_entry_t* e = buzzdebug_info_get_fromoffset(dbg, (int32_t*)&pc);
+   if(e) fprintf(stream, "%s() at %s:%" PRIu64 ":%" PRIu64 "\n", f->name, (*e)->fname, (*e)->line, (*e)->col);
+   else  fprintf(stream, "%s()\n", f->name);
 }
 
 void buzzdebug_backtrace(buzzvm_t vm,

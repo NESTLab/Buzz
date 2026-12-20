@@ -1,0 +1,5 @@
+# Same, when putting a value in a table
+t = 5
+x = 1
+t[1] = x
+#> /ERROR table_error_position_put.bzz:4:2:/
