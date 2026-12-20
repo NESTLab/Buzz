@@ -24,16 +24,23 @@ extern "C" {
       /** The robot id */
       uint16_t robot;
    };
+   /**
+    * A handle to an entry in virtual stigmergy.
+    */
    typedef struct buzzvstig_elem_s* buzzvstig_elem_t;
 
    /**
     * The virtual stigmergy data.
     */
    struct buzzvstig_s {
-      buzzdict_t data;
-      buzzobj_t onconflict;
-      buzzobj_t onconflictlost;
+      buzzdict_t data;          ///< The entries: a dictionary from buzzobj_t keys to buzzvstig_elem_t
+      buzzobj_t onconflict;     ///< Closure that resolves a write conflict, or NULL for the default rule
+      buzzobj_t onconflictlost; ///< Closure called when this robot loses a write conflict, or NULL
    };
+
+   /**
+    * A handle to a virtual stigmergy.
+    */
    typedef struct buzzvstig_s* buzzvstig_t;
 
    /**

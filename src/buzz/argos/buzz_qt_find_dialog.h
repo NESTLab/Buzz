@@ -17,12 +17,22 @@ class QLabel;
 class QLineEdit;
 class QPushButton;
 
+/**
+ * Dialog to find text in a script.
+ * It has a text field and the options "Match case" and "Search from start".
+ * The "More" button shows the options "Whole words", "Search backward" and
+ * "Search selection".
+ */
 class CBuzzQTFindDialog : public QDialog {
 
    Q_OBJECT
 
 public:
 
+   /**
+    * Creates the dialog.
+    * @param parent The parent widget.
+    */
    CBuzzQTFindDialog(QWidget *parent = 0);
 
 private:

@@ -271,6 +271,11 @@ void BuzzTableCloseNested(buzzvm_t t_vm);
 /****************************************/
 /****************************************/
 
+/**
+ * Base class for ARGoS loop functions that work with Buzz robots.
+ * It keeps a map from robot id to Buzz controller, so that the loop
+ * functions can reach the VM of each robot.
+ */
 class CBuzzLoopFunctions : public CLoopFunctions {
 
 public:
@@ -279,6 +284,11 @@ public:
 
    virtual ~CBuzzLoopFunctions() {}
 
+   /**
+    * Initializes the loop functions by calling BuzzRegisterVMs().
+    * A derived class that overrides this method should call this version too.
+    * @param t_tree The XML node of the loop functions.
+    */
    virtual void Init(TConfigurationNode& t_tree);
 
 public:
@@ -289,6 +299,11 @@ public:
     * If your operations are stateless, consider using BuzzForeachVM(std::function) instead.
     */
    struct COperation {
+      /**
+       * Executes the operation on one robot.
+       * @param str_robot_id The id of the robot.
+       * @param t_vm The VM of the robot.
+       */
       virtual void operator()(const std::string& str_robot_id,
                               buzzvm_t t_vm) = 0;
    };
@@ -326,6 +341,7 @@ public:
 
 protected:
 
+   /** Map from robot id to Buzz controller, filled by BuzzRegisterVMs() */
    std::map<std::string, CBuzzController*> m_mapBuzzVMs;
 };
 

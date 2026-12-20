@@ -44,6 +44,9 @@ extern "C" {
       buzzset_elem_cmpp cmpf;   ///< Element comparison function
       uint32_t data_size;       ///< Size of data element.
    };
+   /**
+    * A handle to a set.
+    */
    typedef struct buzzset_s* buzzset_t;
 
    /**

@@ -11,88 +11,95 @@
 #include <stdint.h>
 
 /**
- * Object types in Buzz
+ * @name Object types
+ * The values of the @c type field of a Buzz object.
+ * @{
  */
-#define BUZZTYPE_NIL      0
-#define BUZZTYPE_INT      1
-#define BUZZTYPE_FLOAT    2
-#define BUZZTYPE_STRING   3
-#define BUZZTYPE_TABLE    4
-#define BUZZTYPE_CLOSURE  5
-#define BUZZTYPE_USERDATA 6
+#define BUZZTYPE_NIL      0 ///< Nil
+#define BUZZTYPE_INT      1 ///< 32-bit signed integer
+#define BUZZTYPE_FLOAT    2 ///< 32-bit floating-point number
+#define BUZZTYPE_STRING   3 ///< String
+#define BUZZTYPE_TABLE    4 ///< Table
+#define BUZZTYPE_CLOSURE  5 ///< Closure
+#define BUZZTYPE_USERDATA 6 ///< User data (a C pointer)
+/** @} */
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
+   /**
+    * The names of the object types, indexed by type.
+    * For example, buzztype_desc[BUZZTYPE_INT] is "integer".
+    */
    extern const char *buzztype_desc[];
 
    /**
     * Nil
     */
    typedef struct {
-      uint16_t type;
-      uint16_t marker;
+      uint16_t type;   ///< Object type, BUZZTYPE_NIL
+      uint16_t marker; ///< Marker for garbage collection
    } buzznil_t;
 
    /**
     * 32-bit signed integer
     */
    typedef struct {
-      uint16_t type;
-      uint16_t marker;
-      int32_t  value;
+      uint16_t type;   ///< Object type, BUZZTYPE_INT
+      uint16_t marker; ///< Marker for garbage collection
+      int32_t  value;  ///< The value
    } buzzint_t;
 
    /**
     * 32-bit floating-point
     */
    typedef struct {
-      uint16_t type;
-      uint16_t marker;
-      float    value;
+      uint16_t type;   ///< Object type, BUZZTYPE_FLOAT
+      uint16_t marker; ///< Marker for garbage collection
+      float    value;  ///< The value
    } buzzfloat_t;
 
    /**
     * String
     */
    typedef struct {
-      uint16_t type;
-      uint16_t marker;
+      uint16_t type;   ///< Object type, BUZZTYPE_STRING
+      uint16_t marker; ///< Marker for garbage collection
       struct {
          uint16_t sid;    ///< The string id
          const char* str; ///< The actual string
-      } value;
+      } value;         ///< The value: the string and its id in the string manager
    } buzzstring_t;
 
    /**
     * Table
     */
    typedef struct {
-      uint16_t   type;
-      uint16_t   marker;
-      buzzdict_t value;
+      uint16_t   type;   ///< Object type, BUZZTYPE_TABLE
+      uint16_t   marker; ///< Marker for garbage collection
+      buzzdict_t value;  ///< The entries: a dictionary from buzzobj_t keys to buzzobj_t values
    } buzztable_t;
 
    /**
     * Closure
     */
    typedef struct {
-      uint16_t type;
-      uint16_t marker;
+      uint16_t type;   ///< Object type, BUZZTYPE_CLOSURE
+      uint16_t marker; ///< Marker for garbage collection
       struct {
          int32_t ref;         ///< jump address or function id
          buzzdarray_t actrec; ///< activation record
          uint8_t isnative;    ///< 1 for native closure, 0 for c closure
-      } value;
+      } value;         ///< The value: the code to run and its activation record
    } buzzclosure_t;
    
    /**
     * User data
     */
    typedef struct {
-      uint16_t type;
-      uint16_t marker;
+      uint16_t type;              ///< Object type, BUZZTYPE_USERDATA
+      uint16_t marker;            ///< Marker for garbage collection
       void*    value;             ///< pointed-at resource
       void     (*destroy)(void*); ///< NULL = nothing done to `value`
       void*    (*clone)(void*);   ///< NULL = shallow copy
@@ -114,6 +121,11 @@ extern "C" {
       buzzclosure_t  c;   ///< as closure
       buzzuserdata_t u;   ///< as user data
    };
+   /**
+    * A handle to a Buzz object.
+    * Objects are normally created with buzzheap_newobj(), and the garbage
+    * collector of the VM destroys them.
+    */
    typedef union buzzobj_u* buzzobj_t;
 
    /**
@@ -143,10 +155,12 @@ extern "C" {
 
    /**
     * Returns 1 if two Buzz objects are equal, 0 otherwise.
-    * To be equal, two objects must have the same type and equal value.
-    * For numeric types, value equality is as expected; for closures,
-    * equality means pointing to the same code; for tables, equality
-    * means having the same reference (no deep check).
+    * To be equal, two objects must have the same type: an integer is never
+    * equal to a float. Numbers are compared by value. Tables and user data
+    * are equal if they point to the same data (no deep check). Closures are
+    * equal if they run the same code and share the same activation record.
+    * Two strings are never equal, because string equality is not
+    * implemented yet; use buzzobj_cmp() for strings.
     * @param a The first object.
     * @param b The second object.
     * @return 1 if two Buzz objects are equal, 0 otherwise.
@@ -160,13 +174,17 @@ extern "C" {
     * -1 if a  < b
     *  1 if a  > b
     *  0 if a == b
-    *  2 if a == nil or b == nil but not both
-    * To be comparable, two objects must have the same type and equal value.
-    * For numeric types, value comparison is as expected; for closures and
-    * tables, equality is undefined and an error is issued.
+    * Nil is smaller than any other object, and two nils are equal.
+    * Integers and floats are compared by value, also with each other.
+    * Strings are compared with strcmp(). A number compared with a string
+    * is first converted to a string.
+    * A table is greater than any object that is not a table. Two tables,
+    * or two user data, are compared by address.
+    * Any other pair of objects, for example two closures, makes the
+    * function print an error and abort the program.
     * @param a The first object.
     * @param b The second object.
-    * @return -1,0,1,2 depending on types and values
+    * @return -1, 0 or 1.
     */
    extern int buzzobj_cmp(const buzzobj_t a,
                           const buzzobj_t b);
@@ -252,7 +270,7 @@ extern "C" {
     * @param buf The input buffer where the serialized data is stored.
     * @param pos The position at which the data starts.
     * @param vm The Buzz VM data.
-    * @return The new position in the buffer, of -1 in case of error.
+    * @return The new position in the buffer, or -1 in case of error.
     */
    extern int64_t buzzobj_deserialize(buzzobj_t* data,
                                       buzzdarray_t buf,
@@ -270,18 +288,83 @@ extern "C" {
 }
 #endif
 
+/**
+ * Evaluates to 1 if the object is nil, 0 otherwise.
+ * @param OBJ The object.
+ */
 #define buzzobj_isnil(OBJ) ((OBJ)->o.type == BUZZTYPE_NIL)
+
+/**
+ * Evaluates to 1 if the object is an integer, 0 otherwise.
+ * @param OBJ The object.
+ */
 #define buzzobj_isint(OBJ) ((OBJ)->o.type == BUZZTYPE_INT)
+
+/**
+ * Evaluates to 1 if the object is a float, 0 otherwise.
+ * @param OBJ The object.
+ */
 #define buzzobj_isfloat(OBJ) ((OBJ)->o.type == BUZZTYPE_FLOAT)
+
+/**
+ * Evaluates to 1 if the object is an integer or a float, 0 otherwise.
+ * @param OBJ The object.
+ */
 #define buzzobj_isnumber(OBJ) (buzzobj_isint(OBJ) || buzzobj_isfloat(OBJ))
+
+/**
+ * Evaluates to 1 if the object is a string, 0 otherwise.
+ * @param OBJ The object.
+ */
 #define buzzobj_isstring(OBJ) ((OBJ)->o.type == BUZZTYPE_STRING)
+
+/**
+ * Evaluates to 1 if the object is a table, 0 otherwise.
+ * @param OBJ The object.
+ */
 #define buzzobj_istable(OBJ) ((OBJ)->o.type == BUZZTYPE_TABLE)
+
+/**
+ * Evaluates to 1 if the object is a closure, 0 otherwise.
+ * @param OBJ The object.
+ */
 #define buzzobj_isclosure(OBJ) ((OBJ)->o.type == BUZZTYPE_CLOSURE)
+
+/**
+ * Evaluates to 1 if the object is user data, 0 otherwise.
+ * @param OBJ The object.
+ */
 #define buzzobj_isuserdata(OBJ) ((OBJ)->o.type == BUZZTYPE_USERDATA)
 
+/**
+ * The value of an integer object.
+ * The type is not checked.
+ * @param OBJ The object.
+ */
 #define buzzobj_getint(OBJ) ((OBJ)->i.value)
+
+/**
+ * The value of a float object.
+ * The type is not checked.
+ * @param OBJ The object.
+ */
 #define buzzobj_getfloat(OBJ) ((OBJ)->f.value)
+
+/**
+ * The C string of a string object.
+ * The type is not checked. The string belongs to the string manager of the
+ * VM: do not modify or free it.
+ * @param OBJ The object.
+ */
 #define buzzobj_getstring(OBJ) ((OBJ)->s.value.str)
+
+/**
+ * The C pointer of a user data object.
+ * The type is not checked.
+ * @param OBJ The object.
+ * @bug The macro uses the member @c y, which does not exist, so any code
+ * that uses it does not compile. The member should be @c u.
+ */
 #define buzzobj_getuserdata(OBJ) ((OBJ)->y.value)
 
 #endif

@@ -39,12 +39,16 @@ extern "C" {
     * Buzz dynamic array data.
     */
    struct buzzdarray_s {
-      void** data;
-      int64_t size;
-      uint32_t elem_size;
-      uint32_t capacity;
-      buzzdarray_elem_funp elem_destroy;
+      void** data;                       ///< The elements, stored one after the other (not pointers to them)
+      int64_t size;                      ///< Number of elements in the array
+      uint32_t elem_size;                ///< Size of an element in bytes
+      uint32_t capacity;                 ///< Number of elements that fit in @c data
+      buzzdarray_elem_funp elem_destroy; ///< Called on an element when it is removed; a no-op if NULL was passed at creation
    };
+
+   /**
+    * A handle to a dynamic array.
+    */
    typedef struct buzzdarray_s* buzzdarray_t;
 
    /**

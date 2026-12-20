@@ -12,12 +12,20 @@
 extern "C" {
 #endif
 
+   /**
+    * The string manager.
+    * It gives each string a numeric id and frees the strings that are no
+    * longer used. Protected strings are never freed.
+    */
    struct buzzstrman_s {
       buzzdict_t str2id;  /**< string -> id data */
       buzzdict_t id2str;  /**< id -> string data */
-      uint16_t maxsid;    /**< maximum string id ever assigned */
+      uint16_t maxsid;    /**< next string id to try when a string is registered */
       void* gcdata;       /**< pointer to data for garbage collection */
    };
+   /**
+    * A handle to a string manager.
+    */
    typedef struct buzzstrman_s* buzzstrman_t;
 
    /**
@@ -73,8 +81,7 @@ extern "C" {
    
    /**
     * Performs garbage collection on the unmarked strings.
-    * The strings whose id is lower than the protected id are exempt
-    * from garbage collection.
+    * Protected strings are exempt from garbage collection.
     * @param sm The string manager.
     */
    extern void buzzstrman_gc_prune(buzzstrman_t sm);

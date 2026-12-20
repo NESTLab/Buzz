@@ -59,6 +59,9 @@ extern "C" {
       uint32_t key_size;         ///< Key size in bytes
       uint32_t data_size;        ///< Data size in bytes
    };
+   /**
+    * A handle to a dictionary.
+    */
    typedef struct buzzdict_s* buzzdict_t;
 
    /**

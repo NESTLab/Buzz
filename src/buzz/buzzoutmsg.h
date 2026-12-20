@@ -25,6 +25,9 @@ extern "C" {
       /** Vstig message dict for fast duplicate management */
       buzzdict_t vstig;
    };
+   /**
+    * A handle to an output message queue.
+    */
    typedef struct buzzoutmsg_queue_s* buzzoutmsg_queue_t;
 
    /**

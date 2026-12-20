@@ -29,21 +29,35 @@ using namespace argos;
 /****************************************/
 /****************************************/
 
+/**
+ * Tab widget that holds the editors of the Buzz editor window.
+ * It emits TabRemoved() when a tab is removed.
+ */
 class CBuzzQTTabWidget : public QTabWidget {
 
    Q_OBJECT
 
 public:
 
+   /**
+    * Creates the tab widget.
+    * @param pc_parent The parent widget.
+    */
    CBuzzQTTabWidget(QWidget* pc_parent) : QTabWidget(pc_parent) {}
    virtual ~CBuzzQTTabWidget() {}
 
 signals:
 
+   /**
+    * This signal is emitted when a tab is removed.
+    */
    void TabRemoved();
 
 protected:
 
+   /**
+    * Called by Qt when a tab is removed. Emits TabRemoved().
+    */
    virtual void tabRemoved(int) {
       emit TabRemoved();
    }
@@ -53,6 +67,12 @@ protected:
 /****************************************/
 /****************************************/
 
+/**
+ * The Buzz editor window.
+ * It has a tab with an editor for each open script. It compiles the main
+ * script, loads it into the robots, shows the compilation and run-time
+ * errors, and shows the variables and functions of the selected robot.
+ */
 class CBuzzQTMainWindow : public QMainWindow {
 
    Q_OBJECT

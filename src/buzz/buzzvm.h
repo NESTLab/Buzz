@@ -17,6 +17,7 @@
 #include <stdlib.h>
 #include <math.h>
 #ifndef __STDC_FORMAT_MACROS
+/** Makes inttypes.h define PRId64 and the other format macros in C++ too. */
 #   define __STDC_FORMAT_MACROS 1
 #endif
 #include <inttypes.h>
@@ -35,6 +36,10 @@ extern "C" {
       BUZZVM_STATE_ERROR,      ///< Error occurred
       BUZZVM_STATE_STOPPED     ///< Stopped due to a breakpoint
    } buzzvm_state;
+
+   /**
+    * The names of the VM states, indexed by buzzvm_state.
+    */
    extern const char *buzzvm_state_desc[];
 
    /**
@@ -51,6 +56,10 @@ extern "C" {
       BUZZVM_ERROR_STRING,   ///< Unknown string id
       BUZZVM_ERROR_SWARM     ///< Unknown swarm id
    } buzzvm_error;
+
+   /**
+    * The descriptions of the VM errors, indexed by buzzvm_error.
+    */
    extern const char *buzzvm_error_desc[];
 
    /**
@@ -67,32 +76,32 @@ extern "C" {
       BUZZVM_INSTR_POP,        ///< Pop value from stack
       BUZZVM_INSTR_RET0,       ///< Returns from closure call, see buzzvm_ret0()
       BUZZVM_INSTR_RET1,       ///< Returns from closure call, see buzzvm_ret1()
-      BUZZVM_INSTR_ADD,        ///< Push stack(#1) + stack(#2), pop operands
-      BUZZVM_INSTR_SUB,        ///< Push stack(#1) - stack(#2), pop operands
-      BUZZVM_INSTR_MUL,        ///< Push stack(#1) * stack(#2), pop operands
-      BUZZVM_INSTR_DIV,        ///< Push stack(#1) / stack(#2), pop operands
-      BUZZVM_INSTR_MOD,        ///< Push stack(#1) % stack(#2), pop operands
-      BUZZVM_INSTR_POW,        ///< Push stack(#1) ^ stack(#2), pop operands
+      BUZZVM_INSTR_ADD,        ///< Push stack(#2) + stack(#1), pop operands
+      BUZZVM_INSTR_SUB,        ///< Push stack(#2) - stack(#1), pop operands
+      BUZZVM_INSTR_MUL,        ///< Push stack(#2) * stack(#1), pop operands
+      BUZZVM_INSTR_DIV,        ///< Push stack(#2) / stack(#1), pop operands
+      BUZZVM_INSTR_MOD,        ///< Push stack(#2) % stack(#1), pop operands
+      BUZZVM_INSTR_POW,        ///< Push stack(#2) ^ stack(#1), pop operands
       BUZZVM_INSTR_UNM,        ///< Push -stack(#1), pop operand
-      BUZZVM_INSTR_LAND,       ///< Push stack(#1) & stack(#2), pop operands
-      BUZZVM_INSTR_LOR,        ///< Push stack(#1) | stack(#2), pop operands
+      BUZZVM_INSTR_LAND,       ///< Push stack(#2) && stack(#1), pop operands
+      BUZZVM_INSTR_LOR,        ///< Push stack(#2) || stack(#1), pop operands
       BUZZVM_INSTR_LNOT,       ///< Push !stack(#1), pop operand
-      BUZZVM_INSTR_BAND,       ///< Push stack(#1) & stack(#2), pop operands
-      BUZZVM_INSTR_BOR,        ///< Push stack(#1) | stack(#2), pop operands
-      BUZZVM_INSTR_BNOT,       ///< Push !stack(#1), pop operand
-      BUZZVM_INSTR_LSHIFT,     ///< Push stack(#1) & stack(#2), pop operands
-      BUZZVM_INSTR_RSHIFT,     ///< Push stack(#1) | stack(#2), pop operands
-      BUZZVM_INSTR_EQ,         ///< Push stack(#1) == stack(#2), pop operands
-      BUZZVM_INSTR_NEQ,        ///< Push stack(#1) != stack(#2), pop operands
-      BUZZVM_INSTR_GT,         ///< Push stack(#1) > stack(#2), pop operands
-      BUZZVM_INSTR_GTE,        ///< Push stack(#1) >= stack(#2), pop operands
-      BUZZVM_INSTR_LT,         ///< Push stack(#1) < stack(#2), pop operands
-      BUZZVM_INSTR_LTE,        ///< Push stack(#1) <= stack(#2), pop operands
+      BUZZVM_INSTR_BAND,       ///< Push stack(#2) & stack(#1), pop operands
+      BUZZVM_INSTR_BOR,        ///< Push stack(#2) | stack(#1), pop operands
+      BUZZVM_INSTR_BNOT,       ///< Push ~stack(#1), pop operand
+      BUZZVM_INSTR_LSHIFT,     ///< Push stack(#2) << stack(#1), pop operands
+      BUZZVM_INSTR_RSHIFT,     ///< Push stack(#2) >> stack(#1), pop operands
+      BUZZVM_INSTR_EQ,         ///< Push stack(#2) == stack(#1), pop operands
+      BUZZVM_INSTR_NEQ,        ///< Push stack(#2) != stack(#1), pop operands
+      BUZZVM_INSTR_GT,         ///< Push stack(#2) > stack(#1), pop operands
+      BUZZVM_INSTR_GTE,        ///< Push stack(#2) >= stack(#1), pop operands
+      BUZZVM_INSTR_LT,         ///< Push stack(#2) < stack(#1), pop operands
+      BUZZVM_INSTR_LTE,        ///< Push stack(#2) <= stack(#1), pop operands
       BUZZVM_INSTR_GLOAD,      ///< Push global variable corresponding to string at stack #1, pop operand
       BUZZVM_INSTR_GSTORE,     ///< Store stack-top value into global variable at stack #2, pop operands
       BUZZVM_INSTR_PUSHT,      ///< Push empty table
-      BUZZVM_INSTR_TPUT,       ///< Put key (stack(#2)), value (stack #1) in table (stack #3), pop key and value
-      BUZZVM_INSTR_TGET,       ///< Push value for key (stack(#1)) in table (stack #2), pop key
+      BUZZVM_INSTR_TPUT,       ///< Put key (stack(#2)), value (stack #1) in table (stack #3), pop all three
+      BUZZVM_INSTR_TGET,       ///< Push value for key (stack(#1)) in table (stack #2), pop key and table
       BUZZVM_INSTR_CALLC,      ///< Calls the closure on top of the stack as a normal closure
       BUZZVM_INSTR_CALLS,      ///< Calls the closure on top of the stack as a swarm closure
       /*
@@ -110,18 +119,29 @@ extern "C" {
       BUZZVM_INSTR_LSTORE,   ///< Store stack-top value into local variable at given position, pop operand
       BUZZVM_INSTR_LREMOVE,  ///< Remove the last N local symbols
       BUZZVM_INSTR_JUMP,     ///< Set PC to argument
-      BUZZVM_INSTR_JUMPZ,    ///< Set PC to argument if stack top is zero, pop operand
-      BUZZVM_INSTR_JUMPNZ,   ///< Set PC to argument if stack top is not zero, pop operand
+      BUZZVM_INSTR_JUMPZ,    ///< Set PC to argument if stack top is zero or nil, pop operand
+      BUZZVM_INSTR_JUMPNZ,   ///< Set PC to argument if stack top is neither zero nor nil, pop operand
       BUZZVM_INSTR_COUNT     ///< Used to count how many instructions have been defined
    } buzzvm_instr;
+
+   /**
+    * The names of the VM instructions, indexed by buzzvm_instr.
+    */
    extern const char *buzzvm_instr_desc[];
 
    /**
-    * Function pointer for BUZZVM_INSTR_CALL.
+    * Forward declaration of the VM.
+    */
+   struct buzzvm_s;
+
+   /**
+    * A C function that Buzz code can call as a closure.
+    * Register it with buzzvm_function_register(). The function reads its
+    * arguments with buzzvm_lload() and returns with buzzvm_ret0() or
+    * buzzvm_ret1().
     * @param vm The VM data.
     * @return The updated VM state.
     */
-   struct buzzvm_s;
    typedef int (*buzzvm_funp)(struct buzzvm_s* vm);
 
    /**
@@ -133,6 +153,9 @@ extern "C" {
       /** 1 if this is a swarm closure, 0 if not */
       uint8_t isswarm;
    };
+   /**
+    * A handle to a local symbol table.
+    */
    typedef struct buzzvm_lsyms_s* buzzvm_lsyms_t;
 
    /**
@@ -174,7 +197,7 @@ extern "C" {
       buzzdarray_t flist;
       /** List of known swarms */
       buzzdict_t swarms;
-      /** List of known swarms */
+      /** Stack of the ids of the swarms whose closures are running */
       buzzdarray_t swarmstack;
       /** Swarm members */
       buzzswarm_members_t swarmmembers;
@@ -201,6 +224,9 @@ extern "C" {
       /** Random number generator index */
       uint32_t rngidx;
    };
+   /**
+    * A handle to a VM.
+    */
    typedef struct buzzvm_s* buzzvm_t;
 
    /**
@@ -288,10 +314,10 @@ extern "C" {
    /**
     * Calls a Buzz closure.
     * It expects the stack to be as follows:
-    * #1   arg1
-    * #2   arg2
+    * #1   argN
+    * #2   argN-1
     * ...
-    * \#N   argN
+    * \#N   arg1
     * \#N+1 closure
     * This function pops all arguments.
     * @param vm The VM data.
@@ -304,10 +330,10 @@ extern "C" {
    /**
     * Calls a function defined in Buzz.
     * It expects the stack to be as follows:
-    * #1 arg1
-    * #2 arg2
+    * #1 argN
+    * #2 argN-1
     * ...
-    * \#N argN
+    * \#N arg1
     * This function pops all arguments.
     * @param vm The VM data.
     * @param fname The function name.
@@ -332,10 +358,11 @@ extern "C" {
     * Internally checks whether the operation is valid.
     * This function expects the stack to be as follows:
     * #1   An integer for the number of closure parameters N
-    * #2   Closure arg1
+    * #2   Closure argN
     * ...
-    * #1+N Closure argN
+    * #1+N Closure arg1
     * #2+N The closure
+    * #3+N The self table (popped and not used)
     * This function pushes a new stack and a new local variable table filled with the
     * activation record entries and the closure arguments. In addition, it leaves the stack
     * beneath as follows:
@@ -462,7 +489,9 @@ extern "C" {
    extern buzzvm_state buzzvm_tget(buzzvm_t vm);
 
    /**
-    * Pushes the global variable located at the given stack index.
+    * Pushes the value of a global variable.
+    * The name of the variable is the string at #1, which is popped.
+    * If the variable does not exist, nil is pushed.
     * Internally checks whether the operation is valid.
     * @param vm The VM data.
     * @return The VM state.
@@ -470,7 +499,7 @@ extern "C" {
    extern buzzvm_state buzzvm_gload(buzzvm_t vm);
 
    /**
-    * Stores the object located at the stack top into a global variable, pops operand.
+    * Stores the object located at the stack top into a global variable, pops both operands.
     * Internally checks whether the operation is valid.
     * The stack is expected to be:
     * #1 Value
@@ -629,7 +658,7 @@ extern "C" {
    extern buzzvm_state buzzvm_bor(buzzvm_t vm);
 
    /**
-    * Negates the value currently at the top of the stack.
+    * Pushes the bitwise NOT (~) of the integer at the top of the stack and pops the operand.
     * Internally checks whether the operation is valid.
     * This function is designed to be used within int-returning functions such as
     * BuzzVM hook functions or buzzvm_step().
@@ -649,7 +678,7 @@ extern "C" {
    extern buzzvm_state buzzvm_lshift(buzzvm_t vm);
 
    /**
-    * Pushes stack(#2) << stack(#1) and pops the operands.
+    * Pushes stack(#2) >> stack(#1) and pops the operands.
     * Internally checks whether the operation is valid.
     * This function is designed to be used within int-returning functions such as
     * BuzzVM hook functions or buzzvm_step().
@@ -762,7 +791,7 @@ extern "C" {
  * This function is designed to be used within int-returning functions such as
  * BuzzVM hook functions or buzzvm_step().
  * @param vm The VM data.
- * @param idx The stack index, where 0 is the stack top and >0 goes down the stack.
+ * @param idx The stack index, where 1 is the stack top and >1 goes down the stack.
  */
 #define buzzvm_stack_assert(vm, idx)                                    \
    if(buzzvm_stack_top(vm) - (idx) < 0) {                               \
@@ -779,7 +808,7 @@ extern "C" {
  * This function is designed to be used within int-returning functions such as
  * BuzzVM hook functions or buzzvm_step().
  * @param vm The VM data.
- * @param idx The stack index, where 0 is the stack top and >0 goes down the stack.
+ * @param idx The stack index, where 1 is the stack top and >1 goes down the stack.
  * @param tpe The type to check
  */
 #define buzzvm_type_assert(vm, idx, tpe)                                \
@@ -799,7 +828,7 @@ extern "C" {
  * This function is designed to be used within int-returning functions such as
  * BuzzVM hook functions or buzzvm_step().
  * @param vm The VM data.
- * @param idx The stack index, where 0 is the stack top and >0 goes down the stack.
+ * @param idx The stack index, where 1 is the stack top and >1 goes down the stack.
  */
 #define buzzvm_type_assert_number(vm, idx)                              \
    if(buzzvm_stack_at((vm), (idx))->o.type != BUZZTYPE_INT &&           \
@@ -823,7 +852,7 @@ extern "C" {
  * Returns the stack element at the passed index.
  * Does not perform any check on the validity of the index.
  * @param vm The VM data.
- * @param idx The stack index, where 0 is the stack top and >0 goes down the stack.
+ * @param idx The stack index, where 1 is the stack top and >1 goes down the stack.
  */
 #define buzzvm_stack_at(vm, idx) buzzdarray_get((vm)->stack, (buzzvm_stack_top(vm) - (idx)), buzzobj_t)
 
@@ -832,7 +861,7 @@ extern "C" {
  * It does not internally check whether the element to convert is a number or not.
  * This function does not change the state of the stack.
  * @param vm The VM data.
- * @param idx The stack index, where 0 is the stack top and >0 goes down the stack.
+ * @param idx The stack index, where 1 is the stack top and >1 goes down the stack.
  */
 #define buzzvm_stack_number_to_int(vm, idx)                 \
    (buzzvm_stack_at((vm), (idx))->o.type == BUZZTYPE_INT ?  \
@@ -844,7 +873,7 @@ extern "C" {
  * It does not internally check whether the element to convert is a number or not.
  * This function does not change the state of the stack.
  * @param vm The VM data.
- * @param idx The stack index, where 0 is the stack top and >0 goes down the stack.
+ * @param idx The stack index, where 1 is the stack top and >1 goes down the stack.
  */
 #define buzzvm_stack_number_to_float(vm, idx)                       \
    (buzzvm_stack_at((vm), (idx))->o.type == BUZZTYPE_FLOAT ?  \
@@ -874,10 +903,9 @@ extern "C" {
  * Internally checks whether the operation is valid.
  * This function is designed to be used within int-returning functions such as
  * BuzzVM hook functions or buzzvm_step().
- * This function expects the function id in the stack top.
- * It pops the function id and pushes the c-function closure.
+ * The closure calls the C function with id @p cid.
  * @param vm The VM data.
- * @param cid The closure id.
+ * @param cid The function id, as returned by buzzvm_function_register().
  */
 #define buzzvm_pushcc(vm, cid) buzzvm_pushc(vm, cid, 0)
 
@@ -904,10 +932,11 @@ extern "C" {
  * BuzzVM hook functions or buzzvm_step().
  * This function expects the stack to be as follows:
  * #1   An integer for the number of closure parameters N
- * #2   Closure arg1
+ * #2   Closure argN
  * ...
- * #1+N Closure argN
+ * #1+N Closure arg1
  * #2+N The closure
+ * #3+N The self table (popped and not used)
  * This function pushes a new stack and a new local variable table filled with the
  * activation record entries and the closure arguments. In addition, it leaves the stack
  * beneath as follows:
@@ -922,10 +951,11 @@ extern "C" {
  * BuzzVM hook functions or buzzvm_step().
  * This function expects the stack to be as follows:
  * #1   An integer for the number of closure parameters N
- * #2   Closure arg1
+ * #2   Closure argN
  * ...
- * #1+N Closure argN
+ * #1+N Closure arg1
  * #2+N The closure
+ * #3+N The self table (popped and not used)
  * This function pushes a new stack and a new local variable table filled with the
  * activation record entries and the closure arguments. In addition, it leaves the stack
  * beneath as follows:
@@ -948,7 +978,8 @@ extern "C" {
 #define buzzvm_string_register(vm, str, protect) buzzstrman_register((vm)->strings, str, protect)
 
 /**
- * Registers a string in the virtual machine.
+ * Returns the string with the given id, or NULL if there is none.
+ * The string belongs to the VM: do not modify or free it.
  * @param vm The VM data.
  * @param sid The id of the string.
  */

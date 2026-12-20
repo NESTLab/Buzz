@@ -13,6 +13,12 @@ class CBuzzQTEditor;
 #include <QPlainTextEdit>
 #include <QTimer>
 
+/**
+ * Text editor for one Buzz script.
+ * It shows line numbers and highlights the current line and the Buzz
+ * syntax. It checks the file regularly: if the file changed on disk, the
+ * editor reloads it, after asking if there are unsaved changes.
+ */
 class CBuzzQTEditor : public QPlainTextEdit {
 
    Q_OBJECT
