@@ -1,6 +1,11 @@
 #ifndef BUZZUTILS_H
 #define BUZZUTILS_H
 
+/**
+ * @file buzzutils.h
+ * @brief Utility functions of the virtual machine.
+ */
+
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
@@ -18,6 +23,9 @@ extern "C" {
    /**
     * Extracts an int from a buzzobj_t, accepting both BUZZTYPE_INT and
     * BUZZTYPE_FLOAT (truncates).  Sets a VM type error and returns 0 on mismatch.
+    * @param t_vm The VM.
+    * @param t_obj The object.
+    * @return The integer, or 0.
     */
    int32_t buzzobj_toint(buzzvm_t  t_vm,
                          buzzobj_t t_obj);
@@ -25,13 +33,19 @@ extern "C" {
    /**
     * Extracts a float from a buzzobj_t, accepting both BUZZTYPE_INT and
     * BUZZTYPE_FLOAT.  Sets a VM type error and returns 0.0 on mismatch.
+    * @param t_vm The VM.
+    * @param t_obj The object.
+    * @return The number, or 0.0.
     */
    float buzzobj_tofloat(buzzvm_t  t_vm,
                          buzzobj_t t_obj);
 
    /**
     * Extracts a string from a buzzobj_t.
-    * Sets a VM type error and returns 0 on mismatch.
+    * Sets a VM type error and returns NULL on mismatch.
+    * @param t_vm The VM.
+    * @param t_obj The object.
+    * @return The string, or NULL.
     */
    const char* buzzobj_tostr(buzzvm_t  t_vm,
                              buzzobj_t t_obj);
@@ -150,6 +164,9 @@ extern "C" {
    /* Table iteration                      */
    /****************************************/
 
+   /**
+    * Function called by buzztable_foreach() for each entry of a table.
+    */
    typedef void (*buzztable_foreach_entry)(buzzvm_t  vm,
                                            buzzobj_t key,
                                            buzzobj_t val,
@@ -161,6 +178,10 @@ extern "C" {
     *
     * NOTE: do not push/pop the stack inside fn — BuzzTableGet/Set are safe,
     * raw buzzvm_push/pop are not.
+    * @param t_vm The VM.
+    * @param t_table The table.
+    * @param t_fn The function to call.
+    * @param pt_data Data passed to each call.
     */
    void buzztable_foreach(buzzvm_t                t_vm,
                           buzzobj_t               t_table,
@@ -172,13 +193,19 @@ extern "C" {
    /****************************************/
 
    /**
-    * Loads a global variable by name.  Returns NULL if not found.
+    * Loads a global variable by name.
+    * @param t_vm The VM.
+    * @param str_var The name of the variable.
+    * @return The value, or NULL if there is no such variable.
     */
    buzzobj_t buzzglobal_get(buzzvm_t    t_vm,
                             const char* str_var);
 
    /**
     * Stores obj as a global variable under str_var.
+    * @param t_vm The VM.
+    * @param str_var The name of the variable.
+    * @param t_obj The value.
     */
    void buzzglobal_set(buzzvm_t    t_vm,
                        const char* str_var,

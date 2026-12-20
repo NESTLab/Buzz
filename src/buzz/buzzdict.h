@@ -1,6 +1,11 @@
 #ifndef BUZZDICT_H
 #define BUZZDICT_H
 
+/**
+ * @file buzzdict.h
+ * @brief Hash tables (dictionaries).
+ */
+
 #include <buzz/buzzdarray.h>
 
 #ifdef __cplusplus
@@ -11,7 +16,7 @@ extern "C" {
    // CONSIDER USING BRENT'S VARIATION ON HASH COLLISION SOLVING
    // TODO
 
-   /*
+   /**
     * Function pointer for an element-wise function:
     *
     * void f(const void* key, void* data, void* params)
@@ -22,14 +27,14 @@ extern "C" {
     */
    typedef void (*buzzdict_elem_funp)(const void* key, void* data, void* params);
 
-   /*
+   /**
     * Function pointer for key hashing.
     *
     * uin32_t f(const void* key)
     */
    typedef uint32_t (*buzzdict_hashfunp)(const void* key);
 
-   /*
+   /**
     * Function pointer to compare dictionary keys.
     *
     * int f(const void* a, const void* b)
@@ -41,22 +46,22 @@ extern "C" {
     */
    typedef int (*buzzdict_key_cmpp)(const void* a, const void* b);
 
-   /*
+   /**
     * The Buzz dictionary.
     */
    struct buzzdict_s {
-      buzzdarray_t* buckets;     // Bucket data
-      uint32_t size;             // Number of inserted elements
-      uint32_t num_buckets;      // Number of buckets
-      buzzdict_hashfunp hashf;   // Key hashing function
-      buzzdict_key_cmpp keycmpf; // Key comparison function
-      buzzdict_elem_funp dstryf; // Element destroy function
-      uint32_t key_size;         // Key size in bytes
-      uint32_t data_size;        // Data size in bytes
+      buzzdarray_t* buckets;     ///< Bucket data
+      uint32_t size;             ///< Number of inserted elements
+      uint32_t num_buckets;      ///< Number of buckets
+      buzzdict_hashfunp hashf;   ///< Key hashing function
+      buzzdict_key_cmpp keycmpf; ///< Key comparison function
+      buzzdict_elem_funp dstryf; ///< Element destroy function
+      uint32_t key_size;         ///< Key size in bytes
+      uint32_t data_size;        ///< Data size in bytes
    };
    typedef struct buzzdict_s* buzzdict_t;
 
-   /*
+   /**
     * Create a new dictionary.
     * @param buckets The number of buckets.
     * @param key_size The size of a key.
@@ -73,13 +78,13 @@ extern "C" {
                                   buzzdict_key_cmpp keycmpf,
                                   buzzdict_elem_funp dstryf);
 
-   /*
+   /**
     * Destroys the given dictionary.
     * @param dt The dictionary.
     */
    extern void buzzdict_destroy(buzzdict_t* dt);
 
-   /*
+   /**
     * Looks for the element with the given key.
     * @param dt The dictionary.
     * @param key The key.
@@ -89,7 +94,7 @@ extern "C" {
    extern void* buzzdict_rawget(buzzdict_t dt,
                                 const void* key);
 
-   /*
+   /**
     * Sets a (key, data) pair.
     * @param dt The dictionary.
     * @param key The key.
@@ -99,7 +104,7 @@ extern "C" {
                             const void* key,
                             const void* data);
 
-   /*
+   /**
     * Removes the element with the given key.
     * If the element is not found, nothing is done.
     * @param dt The dictionary.
@@ -109,7 +114,7 @@ extern "C" {
    extern int buzzdict_remove(buzzdict_t dt,
                               const void* key);
 
-   /*
+   /**
     * Applies the given function to each element in the dictionary.
     * @param dt The dictionary.
     * @param fun The function.
@@ -119,7 +124,7 @@ extern "C" {
                                 buzzdict_elem_funp fun,
                                 void* params);
 
-   /*
+   /**
     * Hash functions for strings.
     * This is the djb2() hash function presented in
     * http://www.cse.yorku.ca/~oz/hash.html.
@@ -128,7 +133,7 @@ extern "C" {
     */
    uint32_t buzzdict_strkeyhash(const void* key);
 
-   /*
+   /**
     * Comparison function for string keys.
     * @param a The first string key.
     * @param b The second string key.
@@ -136,14 +141,14 @@ extern "C" {
     */
    int buzzdict_strkeycmp(const void* a, const void* b);
 
-   /*
+   /**
     * Hash functions for integers.
     * @param key The key to hash, cast to int16_t.
     * @return A hash for the given key.
     */
    uint32_t buzzdict_int16keyhash(const void* key);
 
-   /*
+   /**
     * Comparison function for integer keys.
     * @param a The first key, cast to int16_t.
     * @param b The second key, cast to int16_t.
@@ -151,14 +156,14 @@ extern "C" {
     */
    int buzzdict_int16keycmp(const void* a, const void* b);
 
-   /*
+   /**
     * Hash functions for integers.
     * @param key The key to hash, cast to uint16_t.
     * @return A hash for the given key.
     */
    uint32_t buzzdict_uint16keyhash(const void* key);
 
-   /*
+   /**
     * Comparison function for integer keys.
     * @param a The first key, cast to uint16_t.
     * @param b The second key, cast to uint16_t.
@@ -166,14 +171,14 @@ extern "C" {
     */
    int buzzdict_uint16keycmp(const void* a, const void* b);
 
-   /*
+   /**
     * Hash functions for integers.
     * @param key The key to hash, cast to int32_t.
     * @return A hash for the given key.
     */
    uint32_t buzzdict_int32keyhash(const void* key);
 
-   /*
+   /**
     * Comparison function for integer keys.
     * @param a The first key, cast to int32_t.
     * @param b The second key, cast to int32_t.
@@ -181,14 +186,14 @@ extern "C" {
     */
    int buzzdict_int32keycmp(const void* a, const void* b);
 
-   /*
+   /**
     * Hash functions for integers.
     * @param key The key to hash, cast to uint32_t.
     * @return A hash for the given key.
     */
    uint32_t buzzdict_uint32keyhash(const void* key);
 
-   /*
+   /**
     * Comparison function for integer keys.
     * @param a The first key, cast to uint32_t.
     * @param b The second key, cast to uint32_t.
@@ -200,26 +205,26 @@ extern "C" {
 }
 #endif
 
-/*
+/**
  * Returns the number of elements in the dictionary.
  * @param dt The dictionary.
  */
 #define buzzdict_size(dt) (dt)->size
 
-/*
+/**
  * Returns 1 if the dictionary is empty, 0 otherwise.
  * @param dt The dictionary.
  */
 #define buzzdict_isempty(dt) ((dt)->size == 0)
 
-/*
+/**
  * Returns 1 if an element with the given key exists, 0 otherwise.
  * @param dt The dictionary.
  * @param key The key.
  */
 #define buzzdict_exists(dt, key) (buzzdict_rawget(dt, key) != NULL)
 
-/*
+/**
  * Returns the element corresponding to the given key.
  * The returned element is casted to a pointer to the given type.
  * @param dt The dictionary.

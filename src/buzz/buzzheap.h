@@ -1,6 +1,11 @@
 #ifndef BUZZHEAP_H
 #define BUZZHEAP_H
 
+/**
+ * @file buzzheap.h
+ * @brief The heap of the virtual machine: objects and garbage collection.
+ */
+
 #include <buzz/buzztype.h>
 #include <buzz/buzzdarray.h>
 
@@ -17,11 +22,11 @@ extern "C" {
     * The state of the object heap
     */
    struct buzzheap_s {
-      /* The list of all objects */
+      /** The list of all objects */
       buzzdarray_t objs;
-      /* The maximum number of vars after which GC is triggered */
+      /** The maximum number of vars after which GC is triggered */
       uint32_t max_objs;
-      /* Current marker for garbage collection */
+      /** Current marker for garbage collection */
       uint16_t marker;
    };
    typedef struct buzzheap_s* buzzheap_t;
@@ -34,20 +39,20 @@ extern "C" {
 
    /**
     * Destroys a heap.
-    * @param A pointer to the heap.
+    * @param h A pointer to the heap.
     */
    void buzzheap_destroy(buzzheap_t* h);
 
    /**
     * Creates a new Buzz object.
     * @param vm The Buzz VM.
-    * @param The object type.
-    * @param The new object.
+    * @param type The object type.
+    * @return The new object.
     */
    buzzobj_t buzzheap_newobj(struct buzzvm_s* vm,
                              uint16_t type);
 
-   /*
+   /**
     * Internally used to clones a Buzz object.
     * @param vm The Buzz VM.
     * @param o The Buzz object to clone.

@@ -1,6 +1,11 @@
 #ifndef BUZZ_CONTROLLER_EYEBOT_H
 #define BUZZ_CONTROLLER_EYEBOT_H
 
+/**
+ * @file buzz_controller_eyebot.h
+ * @brief ARGoS controller that runs a Buzz script on an eye-bot.
+ */
+
 #include <buzz/argos/buzz_controller.h>
 #include <argos3/plugins/robots/generic/control_interface/ci_quadrotor_position_actuator.h>
 #include <argos3/plugins/robots/generic/control_interface/ci_leds_actuator.h>
@@ -33,11 +38,11 @@ protected:
 
 protected:
 
-   /* Pointer to the position actuator */
+   /** Pointer to the position actuator */
    CCI_QuadRotorPositionActuator* m_pcPropellers;
-   /* Pointer to the LEDs actuator */
+   /** Pointer to the LEDs actuator */
    CCI_LEDsActuator* m_pcLEDs;
-   /* Pointer to the camera sensor */
+   /** Pointer to the camera sensor */
    CCI_ColoredBlobPerspectiveCameraSensor* m_pcCamera;
 
 };

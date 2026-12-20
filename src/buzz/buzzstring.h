@@ -1,13 +1,18 @@
 #ifndef BUZZSTRING_H
 #define BUZZSTRING_H
 
+/**
+ * @file buzzstring.h
+ * @brief String functions for scripts.
+ */
+
 #include <buzz/buzzvm.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-   /*
+   /**
     * Registers all the string functions.
     * @param vm The Buzz VM data.
     * @return The new state of the VM.

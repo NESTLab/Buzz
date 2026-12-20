@@ -1,6 +1,11 @@
 #ifndef BUZZASM_H
 #define BUZZASM_H
 
+/**
+ * @file buzzasm.h
+ * @brief Assembler and disassembler of Buzz assembly code.
+ */
+
 #include <buzz/buzzvm.h>
 #include <buzz/buzzdebug.h>
 
@@ -8,7 +13,7 @@
 extern "C" {
 #endif
 
-   /*
+   /**
     * Compiles an assembly file into bytecode.
     * @param fname The file name where the code is located.
     * @param buf The buffer in which the bytecode will be stored. Created internally.
@@ -21,9 +26,9 @@ extern "C" {
                        uint32_t* size,
                        buzzdebug_t* dbg);
 
-   /*
+   /**
     * Writes a string in double quotes, as assembly files store them.
-    * Escapes: \n \t \r \\ \" and \xNN for the other control characters.
+    * Escapes: `\n`, `\t`, `\r`, `\\`, `\"`, and `\xNN` for the other control characters.
     * @param f Where to write.
     * @param str The string.
     * @param len Its length.
@@ -32,7 +37,7 @@ extern "C" {
                               const char* str,
                               size_t len);
 
-   /*
+   /**
     * Decompiles bytecode into an assembly file.
     * @param buf The buffer in which the bytecode is stored.
     * @param size The size of the bytecode buffer.
@@ -45,7 +50,7 @@ extern "C" {
                          buzzdebug_t dbg,
                          const char* fname);
 
-   /*
+   /**
     * Decompiles the bytecode of a single instruction.
     * This function writes the decompiled instruction into a new string pointed to by
     * *buf. When you're done with it, you must free it.

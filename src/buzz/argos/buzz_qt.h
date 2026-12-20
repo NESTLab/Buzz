@@ -1,6 +1,11 @@
 #ifndef BUZZ_QT_H
 #define BUZZ_QT_H
 
+/**
+ * @file buzz_qt.h
+ * @brief ARGoS user function that adds the Buzz editor and inspector to the Qt interface.
+ */
+
 #include <argos3/plugins/simulator/visualizations/qt-opengl/qtopengl_user_functions.h>
 #include <argos3/plugins/robots/foot-bot/simulator/footbot_entity.h>
 #include <argos3/plugins/robots/spiri/simulator/spiri_entity.h>
@@ -15,7 +20,7 @@ class CBuzzQT : public CQTOpenGLUserFunctions {
 
 public:
 
-   /* This shuts up CLang "hides overloaded method" warning */
+   /** This shuts up CLang "hides overloaded method" warning */
    using CQTOpenGLUserFunctions::Draw;
 
 public:

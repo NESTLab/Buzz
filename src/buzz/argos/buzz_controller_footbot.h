@@ -1,6 +1,11 @@
 #ifndef BUZZ_CONTROLLER_FOOTBOT_H
 #define BUZZ_CONTROLLER_FOOTBOT_H
 
+/**
+ * @file buzz_controller_footbot.h
+ * @brief ARGoS controller that runs a Buzz script on a foot-bot.
+ */
+
 #include <buzz/argos/buzz_controller.h>
 #include <argos3/plugins/robots/generic/control_interface/ci_differential_steering_actuator.h>
 #include <argos3/plugins/robots/generic/control_interface/ci_differential_steering_sensor.h>
@@ -18,23 +23,23 @@ class CBuzzControllerFootBot : public CBuzzController {
 public:
 
    struct SWheelTurningParams {
-      /*
+      /**
        * The turning mechanism.
        * The robot can be in three different turning states.
        */
       enum ETurningMechanism
       {
-         NO_TURN = 0, // go straight
-         SOFT_TURN,   // both wheels are turning forwards, but at different speeds
-         HARD_TURN    // wheels are turning with opposite speeds
+         NO_TURN = 0, ///< go straight
+         SOFT_TURN,   ///< both wheels are turning forwards, but at different speeds
+         HARD_TURN    ///< wheels are turning with opposite speeds
       } TurningMechanism;
-      /*
+      /**
        * Angular thresholds to change turning state.
        */
       CRadians HardTurnOnAngleThreshold;
       CRadians SoftTurnOnAngleThreshold;
       CRadians NoTurnAngleThreshold;
-      /* Maximum wheel speed */
+      /** Maximum wheel speed */
       Real MaxSpeed;
 
       SWheelTurningParams();
@@ -68,24 +73,24 @@ protected:
 
 protected:
 
-   /* Pointer to the differential steering actuator */
+   /** Pointer to the differential steering actuator */
    CCI_DifferentialSteeringActuator* m_pcWheelsA;
-   /* Pointer to the LEDs actuator */
+   /** Pointer to the LEDs actuator */
    CCI_LEDsActuator* m_pcLEDs;
-   /* Pointer to the foot-bot gripper actuator */
+   /** Pointer to the foot-bot gripper actuator */
    CCI_FootBotGripperActuator* m_pcGripper;
-   /* Pointer to the foot-bot turret actuator */
+   /** Pointer to the foot-bot turret actuator */
    CCI_FootBotTurretActuator* m_pcTurretA;
-   /* Pointer to the proximity sensor */
+   /** Pointer to the proximity sensor */
    CCI_FootBotProximitySensor* m_pcProximity;
-   /* Pointer to the light sensor */
+   /** Pointer to the light sensor */
    CCI_FootBotLightSensor* m_pcLight;
-   /* Pointer to the camera sensor */
+   /** Pointer to the camera sensor */
    CCI_ColoredBlobOmnidirectionalCameraSensor* m_pcCamera;
-   /* Pointer to the differential steering actuator */
+   /** Pointer to the differential steering actuator */
    CCI_DifferentialSteeringSensor* m_pcWheelsS;
 
-   /* The turning parameters. */
+   /** The turning parameters. */
    SWheelTurningParams m_sWheelTurningParams;
 
 };

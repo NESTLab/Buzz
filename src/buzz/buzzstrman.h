@@ -1,6 +1,11 @@
 #ifndef BUZZSTRMAN_H
 #define BUZZSTRMAN_H
 
+/**
+ * @file buzzstrman.h
+ * @brief The string manager: string ids and their garbage collection.
+ */
+
 #include <buzz/buzzdict.h>
 
 #ifdef __cplusplus
@@ -8,10 +13,10 @@ extern "C" {
 #endif
 
    struct buzzstrman_s {
-      buzzdict_t str2id;  /* string -> id data */
-      buzzdict_t id2str;  /* id -> string data */
-      uint16_t maxsid;    /* maximum string id ever assigned */
-      void* gcdata;       /* pointer to data for garbage collection */
+      buzzdict_t str2id;  /**< string -> id data */
+      buzzdict_t id2str;  /**< id -> string data */
+      uint16_t maxsid;    /**< maximum string id ever assigned */
+      void* gcdata;       /**< pointer to data for garbage collection */
    };
    typedef struct buzzstrman_s* buzzstrman_t;
 
@@ -43,7 +48,7 @@ extern "C" {
                                        const char* str,
                                        int protect);
 
-   /*
+   /**
     * Get the string corresponding to the given string id.
     * @param sm The string manager.
     * @param sid The id associated to the wanted string.
@@ -52,13 +57,13 @@ extern "C" {
    extern const char* buzzstrman_get(buzzstrman_t sm,
                                      uint16_t sid);
 
-   /*
+   /**
     * Clears the marks for garbage collection.
     * @param sm The string manager.
     */
    extern void buzzstrman_gc_clear(buzzstrman_t sm);
 
-   /*
+   /**
     * Marks a string to be spared from garbage collection.
     * @param sm The string manager.
     * @param sid The id associated to the string.
@@ -66,7 +71,7 @@ extern "C" {
    extern void buzzstrman_gc_mark(buzzstrman_t sm,
                                   uint16_t sid);
    
-   /*
+   /**
     * Performs garbage collection on the unmarked strings.
     * The strings whose id is lower than the protected id are exempt
     * from garbage collection.
@@ -74,7 +79,7 @@ extern "C" {
     */
    extern void buzzstrman_gc_prune(buzzstrman_t sm);
 
-   /*
+   /**
     * Prints the string manager data.
     * @param sm The string manager.
     */

@@ -1,6 +1,11 @@
 #ifndef BUZZ_QT_SYNTAX_HIGHLIGHTER_H
 #define BUZZ_QT_SYNTAX_HIGHLIGHTER_H
 
+/**
+ * @file buzz_qt_syntax_highlighter.h
+ * @brief Syntax highlighter of the Buzz editor.
+ */
+
 class CBuzzQTSyntaxHighlighter;
 
 #include <QHash>

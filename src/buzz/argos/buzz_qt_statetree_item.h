@@ -1,6 +1,11 @@
 #ifndef BUZZ_QT_STATETREE_ITEM_H
 #define BUZZ_QT_STATETREE_ITEM_H
 
+/**
+ * @file buzz_qt_statetree_item.h
+ * @brief Item of the tree that shows the state of a robot.
+ */
+
 class CBuzzQTStateTreeItem;
 
 #include <QList>

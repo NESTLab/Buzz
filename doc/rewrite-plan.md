@@ -367,6 +367,9 @@ Notes from M1:
 - Fixed after M1, as CI showed them: `buzzvm_destroy()` did not free the error message, and removing from a `buzzset`
   leaked the element. Removing a node with two children also destroyed the element that took its place, which stayed
   in the set (`capi/set` checks it now). CI runs Linux and macOS, with and without sanitizers.
+- Public headers have Doxygen comments, and `doc/Doxyfile` builds the C API reference (`doxygen doc/Doxyfile`). The
+  headers of `libbuzzc` and of the debug information have no warnings. About 270 members of the older headers have no
+  comment yet: 160 in the ARGoS classes, the rest mostly in `buzztype.h`, `buzzutils.h` and `buzzmath.h`.
 - Found and left for M3: when a function gets more arguments than it has parameters, the lambdas it creates read the
   extra arguments instead of their own parameters (`lang/bug_extra_arguments_lambda`). Buzz 1 does the same; the VM
   has no instruction to cut the local variables to a size.

@@ -1,6 +1,11 @@
 #ifndef BUZZ_QT_EDITOR_H
 #define BUZZ_QT_EDITOR_H
 
+/**
+ * @file buzz_qt_editor.h
+ * @brief Buzz script editor of the ARGoS Qt interface.
+ */
+
 class CBuzzQTEditor;
 
 #include <QDateTime>
@@ -16,7 +21,7 @@ public:
 
    /**
     * Class constructor.
-    * @parent str_path The path of the script file.
+    * @param str_path The path of the script file.
     */
    CBuzzQTEditor(const QString& str_path);
 
@@ -27,6 +32,7 @@ public:
 
    /**
     * Returns the absolute path to the script file.
+    * @return The path.
     */
    QString GetScriptPath() const {
       return m_cScriptFile.absoluteFilePath();
@@ -40,6 +46,7 @@ public:
 
    /**
     * Returns the width of the line number area.
+    * @return The width, in pixels.
     */
    int LineNumberAreaWidth();
 

@@ -1,6 +1,11 @@
 #ifndef BUZZ_CONTROLLER_H
 #define BUZZ_CONTROLLER_H
 
+/**
+ * @file buzz_controller.h
+ * @brief ARGoS controller that runs a Buzz script.
+ */
+
 #include <argos3/core/control_interface/ci_controller.h>
 #include <argos3/plugins/robots/generic/control_interface/ci_differential_steering_actuator.h>
 #include <argos3/plugins/robots/generic/control_interface/ci_leds_actuator.h>
@@ -23,7 +28,7 @@ class CBuzzController : public CCI_Controller {
 public:
 
    struct SDebug {
-      /* A ray and its color */
+      /** A ray and its color */
       struct SRay {
          CRay3 Ray;
          CColor Color;
@@ -31,38 +36,46 @@ public:
               const CVector3& c_start,
               const CVector3& c_end);
       };
-      /* Trajectory-related data */
+      /** Trajectory-related data */
       struct {
-         /* Whether trajectory tracking is on or off */
+         /** Whether trajectory tracking is on or off */
          bool Tracking;
-         /* Max number of trajectory points to store */
+         /** Max number of trajectory points to store */
          SInt32 MaxPoints;
-         /* Trajectory data */
+         /** Trajectory data */
          std::list<CVector3> Data;
-         /* Drawing color */
+         /** Drawing color */
          CColor Color;
       } Trajectory;
-      /* Message */
+      /** Message */
       struct {
-         /* Message text */
+         /** Message text */
          std::string Text;
-         /* Text color */
+         /** Text color */
          CColor Color;
       } Msg;
-      /* Rays to draw */
+      /** Rays to draw */
       std::vector<SRay*> Rays;
-      /* Constructor */
+      /** Constructor */
       SDebug();
-      /* Destructor */
+      /** Destructor */
       ~SDebug();
-      /* Data clearing at each step */
+      /** Data clearing at each step */
       void Clear();
-      /* Trajectory toggling */
+      /**
+       * Enables trajectory tracking.
+       * @param n_size The number of points to keep.
+       */
       void TrajectoryEnable(SInt32 n_size);
       void TrajectoryDisable();
       void TrajectoryAdd(const CVector3& c_pos);
       void TrajectoryClear();
-      /* Ray functions */
+      /**
+       * Adds a ray to draw.
+       * @param c_color The color.
+       * @param c_start The start point.
+       * @param c_end The end point.
+       */
       void RayAdd(const CColor& c_color,
                   const CVector3& c_start,
                   const CVector3& c_end);
@@ -210,39 +223,43 @@ protected:
 
 protected:
 
-   /* Pointer to the range and bearing actuator */
+   /** Pointer to the range and bearing actuator */
    CCI_RangeAndBearingActuator*  m_pcRABA;
-   /* Pointer to the range and bearing sensor */
+   /** Pointer to the range and bearing sensor */
    CCI_RangeAndBearingSensor* m_pcRABS;
-   /* Pointer to the positioning sensor */
+   /** Pointer to the positioning sensor */
    CCI_PositioningSensor* m_pcPos;
-   /* Pointer to the battery sensor */
+   /** Pointer to the battery sensor */
    CCI_BatterySensor* m_pcBattery;
 
-   /* The robot numeric id */
+   /** The robot numeric id */
    UInt16 m_unRobotId;
-   /* Buzz VM state */
+   /** Buzz VM state */
    buzzvm_t m_tBuzzVM;
-   /* Buzz debug info */
+   /** Buzz debug info */
    buzzdebug_t m_tBuzzDbgInfo;
-   /* Name of the bytecode file */
+   /** Name of the bytecode file */
    std::string m_strBytecodeFName;
-   /* Name of the debug info file */
+   /** Name of the debug info file */
    std::string m_strDbgInfoFName;
-   /* The actual bytecode */
+   /** The actual bytecode */
    CByteArray m_cBytecode;
-   /* Debugging information */
+   /** Debugging information */
    SDebug m_sDebug;
-   /* The random number generator */
+   /** The random number generator */
    CRandom::CRNG* m_pcRNG;
 
 public:
    
-   /* Mutex for trajectory tracking */
+   /** Mutex for trajectory tracking */
    static pthread_mutex_t TRAJECTORY_MUTEX;
-   /* List of controllers with trajectory tracking enabled */
+   /** List of controllers with trajectory tracking enabled */
    static CSet<CBuzzController*> TRAJECTORY_CONTROLLERS;
-   /* Enables trajectory tracking in controllers */
+   /**
+    * Enables trajectory tracking in a controller.
+    * @param pc_cntr The controller.
+    * @param n_max_points The number of points to keep.
+    */
    static void DebugTrajectoryEnable(CBuzzController* pc_cntr,
                                 SInt32 n_max_points) {
       pc_cntr->GetARGoSDebugInfo().TrajectoryEnable(n_max_points);
@@ -250,7 +267,10 @@ public:
       TRAJECTORY_CONTROLLERS.insert(pc_cntr);
       pthread_mutex_unlock(&TRAJECTORY_MUTEX);
    }
-   /* Disables trajectory tracking in controllers */
+   /**
+    * Disables trajectory tracking in a controller.
+    * @param pc_cntr The controller.
+    */
    static void DebugTrajectoryDisable(CBuzzController* pc_cntr) {
       pc_cntr->GetARGoSDebugInfo().TrajectoryDisable();
       pthread_mutex_lock(&TRAJECTORY_MUTEX);

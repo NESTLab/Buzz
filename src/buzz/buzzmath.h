@@ -1,6 +1,11 @@
 #ifndef BUZZMATH_H
 #define BUZZMATH_H
 
+/**
+ * @file buzzmath.h
+ * @brief Math functions for scripts.
+ */
+
 #include <buzz/buzzvm.h>
 
 #ifdef __cplusplus

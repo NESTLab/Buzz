@@ -1,6 +1,11 @@
 #ifndef BUZZ_QT_FIND_DIALOG_H
 #define BUZZ_QT_FIND_DIALOG_H
 
+/**
+ * @file buzz_qt_find_dialog.h
+ * @brief Find and replace dialog of the Buzz editor.
+ */
+
 class CBuzzQTFindDialog;
 
 #include <QDialog>

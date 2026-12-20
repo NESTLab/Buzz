@@ -1,7 +1,12 @@
 #ifndef BUZZ_QT_MAIN_WINDOW_H
 #define BUZZ_QT_MAIN_WINDOW_H
 
-/*
+/**
+ * @file buzz_qt_main_window.h
+ * @brief Main window of the Buzz editor in ARGoS.
+ */
+
+/**
  * Forward declarations.
  */
 namespace argos {
@@ -68,6 +73,7 @@ public:
    /**
     * Handler for when the this widget is closed.
     * Stop the simulation and close everything.
+    * @param pc_event The close event.
     */
    virtual void closeEvent(QCloseEvent* pc_event);
 

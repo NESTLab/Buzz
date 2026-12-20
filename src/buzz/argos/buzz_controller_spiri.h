@@ -1,6 +1,11 @@
 #ifndef BUZZ_CONTROLLER_SPIRI_H
 #define BUZZ_CONTROLLER_SPIRI_H
 
+/**
+ * @file buzz_controller_spiri.h
+ * @brief ARGoS controller that runs a Buzz script on a Spiri drone.
+ */
+
 #include <buzz/argos/buzz_controller.h>
 #include <argos3/plugins/robots/generic/control_interface/ci_quadrotor_position_actuator.h>
 #include <argos3/plugins/robots/generic/control_interface/ci_colored_blob_perspective_camera_sensor.h>
@@ -30,9 +35,9 @@ protected:
 
 protected:
 
-   /* Pointer to the position actuator */
+   /** Pointer to the position actuator */
    CCI_QuadRotorPositionActuator* m_pcPropellers;
-   /* Pointer to the camera sensor */
+   /** Pointer to the camera sensor */
    CCI_ColoredBlobPerspectiveCameraSensor* m_pcCamera;
 
 };

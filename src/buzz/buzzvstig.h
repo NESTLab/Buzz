@@ -1,6 +1,11 @@
 #ifndef BUZZVMSTIG_H
 #define BUZZVMSTIG_H
 
+/**
+ * @file buzzvstig.h
+ * @brief Virtual stigmergy: tables shared by robots.
+ */
+
 #include <buzz/buzztype.h>
 #include <buzz/buzzdict.h>
 
@@ -8,20 +13,20 @@
 extern "C" {
 #endif
 
-   /*
+   /**
     * An entry in virtual stigmergy.
     */
    struct buzzvstig_elem_s {
-      /* The data associated to the entry */
+      /** The data associated to the entry */
       buzzobj_t data;
-      /* The timestamp (Lamport clock) */
+      /** The timestamp (Lamport clock) */
       uint16_t timestamp;
-      /* The robot id */
+      /** The robot id */
       uint16_t robot;
    };
    typedef struct buzzvstig_elem_s* buzzvstig_elem_t;
 
-   /*
+   /**
     * The virtual stigmergy data.
     */
    struct buzzvstig_s {
@@ -31,20 +36,19 @@ extern "C" {
    };
    typedef struct buzzvstig_s* buzzvstig_t;
 
-   /*
+   /**
     * Forward declaration of the Buzz VM.
     */
    struct buzzvm_s;
 
-   /*
+   /**
     * Registers the virtual stigmergy methods in the vm.
-    * @param vm The state of the 
     * @param vm The Buzz VM state.
     * @return The updated VM state.
     */
    extern int buzzvstig_register(struct buzzvm_s* vm);
 
-   /*
+   /**
     * Creates a new virtual stigmergy entry.
     * @param data The data associated to the entry.
     * @param timestamp The timestamp (Lamport clock).
@@ -55,7 +59,7 @@ extern "C" {
                                               uint16_t timestamp,
                                               uint16_t robot);
 
-   /*
+   /**
     * Clones a virtual stigmergy entry.
     * @param vm The Buzz VM state.
     * @param e The entry to clone.
@@ -64,19 +68,19 @@ extern "C" {
    extern buzzvstig_elem_t buzzvstig_elem_clone(struct buzzvm_s* vm,
                                                 const buzzvstig_elem_t e);
 
-   /*
+   /**
     * Creates a new virtual stigmergy structure.
     * @return The new virtual stigmergy structure.
     */
    extern buzzvstig_t buzzvstig_new();
 
-   /*
+   /**
     * Destroys a virtual stigmergy structure.
     * @param vs The virtual stigmergy structure.
     */
    extern void buzzvstig_destroy(buzzvstig_t* vs);
 
-   /*
+   /**
     * Serializes an element in the virtual stigmergy.
     * The data is appended to the given buffer. The buffer is treated as a
     * dynamic array of uint8_t.
@@ -88,7 +92,7 @@ extern "C" {
                                         const buzzobj_t key,
                                         const buzzvstig_elem_t data);
 
-   /*
+   /**
     * Deserializes a virtual stigmergy element.
     * The data is read from the given buffer starting at the given position.
     * The buffer is treated as a dynamic array of uint8_t.
@@ -105,49 +109,49 @@ extern "C" {
                                              uint32_t pos,
                                              struct buzzvm_s* vm);
 
-   /*
+   /**
     * Buzz C closure to create a new stigmergy object.
     * @param vm The Buzz VM state.
     * @return The updated VM state.
     */
    extern int buzzvstig_create(struct buzzvm_s* vm);
 
-   /*
+   /**
     * Buzz C closure to get the number of elements in a virtual stigmergy structure.
     * @param vm The Buzz VM state.
     * @return The updated VM state.
     */
    extern int buzzvstig_size(struct buzzvm_s* vm);
 
-   /*
+   /**
     * Buzz C closure to put an element in a stigmergy object.
     * @param vm The Buzz VM state.
     * @return The updated VM state.
     */
    extern int buzzvstig_put(struct buzzvm_s* vm);
 
-   /*
+   /**
     * Buzz C closure to get an element from a stigmergy object.
     * @param vm The Buzz VM state.
     * @return The updated VM state.
     */
    extern int buzzvstig_get(struct buzzvm_s* vm);
 
-   /*
+   /**
     * Buzz C closure to loop through the elements of a stigmergy object.
     * @param vm The Buzz VM state.
     * @return The updated VM state.
     */
    extern int buzzvstig_foreach(struct buzzvm_s* vm);
 
-   /*
+   /**
     * Buzz C closure to loop through the elements of a stigmergy object and produce a single value.
     * @param vm The Buzz VM state.
     * @return The updated VM state.
     */
    extern int buzzvstig_reduce(struct buzzvm_s* vm);
 
-   /*
+   /**
     * Buzz C closure to loop through the elements of a stigmergy object and produce a table.
     * The produced table is not a stigmergy, just a normal table.
     * @param vm The Buzz VM state.
@@ -155,24 +159,30 @@ extern "C" {
     */
    extern int buzzvstig_map(struct buzzvm_s* vm);
 
-   /*
+   /**
     * Buzz C closure to set the function to call on write conflict.
     * @param vm The Buzz VM state.
     * @return The updated VM state.
     */
    extern int buzzvstig_onconflict(struct buzzvm_s* vm);
 
-   /*
+   /**
     * Buzz C closure to set the function to call on loss of conflict.
     * @param vm The Buzz VM state.
     * @return The updated VM state.
     */
    extern int buzzvstig_onconflictlost(struct buzzvm_s* vm);
 
-   /*
+   /**
     * Calls the write conflict manager.
+    * Without a manager set by the script, the value of the robot with the higher id wins, and a
+    * value wins over nil.
     * @param vm The Buzz VM state.
-    * @return The updated VM state.
+    * @param vs The virtual stigmergy.
+    * @param k The key.
+    * @param lv The local value.
+    * @param rv The remote value.
+    * @return A new element with the winning value, or NULL if the manager returned a wrong value.
     */
    extern buzzvstig_elem_t buzzvstig_onconflict_call(struct buzzvm_s* vm,
                                                      buzzvstig_t vs,
@@ -180,9 +190,12 @@ extern "C" {
                                                      buzzvstig_elem_t lv,
                                                      buzzvstig_elem_t rv);
 
-   /*
+   /**
     * Calls the lost conflict manager.
     * @param vm The Buzz VM state.
+    * @param vs The virtual stigmergy.
+    * @param k The key.
+    * @param lv The local value, which lost.
     */
    extern void buzzvstig_onconflictlost_call(struct buzzvm_s* vm,
                                              buzzvstig_t vs,
@@ -193,7 +206,7 @@ extern "C" {
 }
 #endif
 
-/*
+/**
  * Looks for an element in a virtual stigmergy structure.
  * @param vs The virtual stigmergy structure.
  * @param key The key to look for.
@@ -201,7 +214,7 @@ extern "C" {
  */
 #define buzzvstig_fetch(vs, key) buzzdict_get((vs)->data, (key), buzzvstig_elem_t)
 
-/*
+/**
  * Puts data into a virtual stigmergy structure.
  * @param vs The virtual stigmergy structure.
  * @param key The key.
@@ -209,14 +222,14 @@ extern "C" {
  */
 #define buzzvstig_store(vs, key, el) buzzdict_set((vs)->data, (key), (el));
 
-/*
+/**
  * Deletes data from a virtual stigmergy structure.
  * @param vs The virtual stigmergy structure.
  * @param key The key.
  */
 #define buzzvstig_remove(vs, key) buzzdict_remove((vs)->data, (key));
 
-/*
+/**
  * Applies the given function to each element in the virtual stigmergy structure.
  * @param vs The virtual stigmergy structure.
  * @param fun The function.

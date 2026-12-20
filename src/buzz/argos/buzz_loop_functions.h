@@ -1,6 +1,11 @@
 #ifndef BUZZ_LOOP_FUNCTIONS_H
 #define BUZZ_LOOP_FUNCTIONS_H
 
+/**
+ * @file buzz_loop_functions.h
+ * @brief ARGoS loop functions with access to the Buzz controllers.
+ */
+
 #include <argos3/core/simulator/loop_functions.h>
 #include <buzz/buzzvm.h>
 
@@ -9,7 +14,7 @@
 
 using namespace argos;
 
-/* Forward declaration */
+/** Forward declaration */
 class CBuzzController;
 
 /****************************************/
@@ -298,11 +303,13 @@ public:
 
    /**
     * Loops through all the VMs and executes the given function.
+    * @param c_function The function, called with the robot id and its VM.
     */
    void BuzzForeachVM(std::function<void(const std::string&, buzzvm_t)> c_function);
 
    /**
     * Loops through all the VMs and executes the given operation.
+    * @param c_operation The operation.
     */
    void BuzzForeachVM(COperation& c_operation);
 
