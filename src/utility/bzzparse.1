@@ -5,13 +5,16 @@
 .SH NAME
 bzzparse \- the Buzz parser
 .SH SYNOPSIS
-\fBbzzparse \fIinfile.bzz outfile.basm
+\fBbzzparse \fIinfile.bzz outfile.basm\fR [ \fIstrings.bst\fR ]
 .SH DESCRIPTION
 .P
-\fBbzzparse\fR parses the given Buzz script \fIscript.bzz\fR and
+\fBbzzparse\fR parses the given Buzz script \fIinfile.bzz\fR and
 produces an annotated Buzz assembly file. The file can be processed by
 \fBbzzasm\fR(1) to produce a bytecode file and a debugging information
-file.
+file. Both steps together give the same files as \fBbzzc\fR(1).
+.P
+The optional file \fIstrings.bst\fR lists strings, one per line, that
+get the first string ids, in that order.
 .P
 You do not usually need to call this command directly. A much more
 comfortable way to compile Buzz scripts is using \fBbzzc\fR(1).

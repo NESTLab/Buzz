@@ -2,7 +2,7 @@
 
 Status: decisions D1-D14 and D18-D26 accepted as written, D15-D17 in principle (2026-12-12 and 13). Open points: 10.5,
 11.5, 12.6, 13.6.
-M0 is done. M1 is built and tested (2026-12-20), not yet committed: it waits for your review.
+M0 is done. M1 is done and pushed to `buzz2` (2026-12-20): it waits for your review.
 Base: `claude/eager-fermat` (6f2f38e), tagged `buzz-classic`. Working branch: `buzz2`.
 
 ## 1. Goals and rules
@@ -364,8 +364,9 @@ Notes from M1:
   `expected.txt`.
 - Fuzzing: 8,000 damaged scripts, 5,000 of them with the sanitizers and the leak checker, and hand-made extreme inputs:
   no crash, hang or leak. `fuzz/scripts` now also checks that `bzzasm` rebuilds the same bytecode from the assembly.
-- Found and left for later: with `-DBUZZ_SANITIZE=ON`, `layer2`, `capi/set` and `capi/robots` fail on leaks that
-  were there before M1: `buzzvm_destroy()` does not free the error message, and `buzzset` leaks tree nodes.
+- Fixed after M1, as CI showed them: `buzzvm_destroy()` did not free the error message, and removing from a `buzzset`
+  leaked the element. Removing a node with two children also destroyed the element that took its place, which stayed
+  in the set (`capi/set` checks it now). CI runs Linux and macOS, with and without sanitizers.
 - Found and left for M3: when a function gets more arguments than it has parameters, the lambdas it creates read the
   extra arguments instead of their own parameters (`lang/bug_extra_arguments_lambda`). Buzz 1 does the same; the VM
   has no instruction to cut the local variables to a size.

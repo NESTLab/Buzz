@@ -609,6 +609,8 @@ void buzzvm_destroy(buzzvm_t* vm) {
    buzzdict_destroy(&(*vm)->vstigs);
    /* Get rid of neighbor value listeners */
    buzzdict_destroy(&(*vm)->listeners);
+   /* Get rid of the error message */
+   free((*vm)->errormsg);
    free(*vm);
    *vm = 0;
 }

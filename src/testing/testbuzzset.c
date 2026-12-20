@@ -93,7 +93,58 @@ void test_str() {
 /****************************************/
 /****************************************/
 
+/*
+ * Removing elements, also nodes with two children, must destroy each
+ * element exactly once and keep the others in the set.
+ */
+
+static int sd_destroyed[16];
+
+void sd_destroy(void* data, void* params) {
+   ++sd_destroyed[*(int*)data];
+}
+
+int test_destroy() {
+   int fails = 0;
+   memset(sd_destroyed, 0, sizeof(sd_destroyed));
+   buzzset_t s = buzzset_new(sizeof(int), si_cmp, sd_destroy);
+   /* This order makes 8, 4, 12, 2, 6, 10 and 14 nodes with two children */
+   int order[] = { 8, 4, 12, 2, 6, 10, 14, 1, 3, 5, 7, 9, 11, 13, 15 };
+   for(int i = 0; i < 15; ++i) buzzset_insert(s, &order[i]);
+   /* Remove the root, then inner nodes, then a leaf */
+   int gone[] = { 8, 4, 12, 15 };
+   for(int i = 0; i < 4; ++i) buzzset_remove(s, &gone[i]);
+   if(buzzset_size(s) != 11) {
+      fprintf(stderr, "FAIL: size is %u, expected 11\n", buzzset_size(s));
+      ++fails;
+   }
+   for(int v = 1; v <= 15; ++v) {
+      int isgone = (v == 8 || v == 4 || v == 12 || v == 15);
+      if(sd_destroyed[v] != isgone) {
+         fprintf(stderr, "FAIL: %d destroyed %d times after removal, expected %d\n",
+                 v, sd_destroyed[v], isgone);
+         ++fails;
+      }
+      if((buzzset_find(s, &v) == NULL) != isgone) {
+         fprintf(stderr, "FAIL: %d is %sin the set\n", v, isgone ? "" : "not ");
+         ++fails;
+      }
+   }
+   buzzset_destroy(&s);
+   for(int v = 1; v <= 15; ++v) {
+      if(sd_destroyed[v] != 1) {
+         fprintf(stderr, "FAIL: %d destroyed %d times in all, expected 1\n",
+                 v, sd_destroyed[v]);
+         ++fails;
+      }
+   }
+   return fails;
+}
+
+/****************************************/
+/****************************************/
+
 int main() {
    test_str();
-   return 0;
+   return test_destroy() ? 1 : 0;
 }

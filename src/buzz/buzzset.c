@@ -80,17 +80,6 @@ static void buzzset_tree_foreach(buzzset_tree_t n,
 /****************************************/
 /****************************************/
 
-/* Finds the smallest node in a tree */
-static buzzset_tree_t buzzset_tree_find_min(buzzset_tree_t n) {
-   /* This node has no smaller child */
-   if(n->left == NULL) return n;
-   /* Go to the smaller child */
-   return buzzset_tree_find_min(n->left);
-}
-
-/****************************************/
-/****************************************/
-
 /* Removes a node with the given data from the tree */
 static buzzset_tree_t buzzset_tree_remove(buzzset_t s,
                                           buzzset_tree_t n,
@@ -114,31 +103,23 @@ static buzzset_tree_t buzzset_tree_remove(buzzset_t s,
       *removed = 1;
       /* Get rid of the data */
       if(s->dstryf) s->dstryf(n->data, NULL);
-      /* If the node has no children, simply remove it */
-      if(!n->left && !n->right) {
-         free(n);
-         n = NULL;
-      }
-      /* If the element has one child, put the child in place of this
-       * tree, and remove the tree */
-      else if(!n->right) {
+      free(n->data);
+      /* If the node has at most one child, put the child in its place */
+      if(!n->left || !n->right) {
          buzzset_tree_t x = n;
-         n = n->left;
+         n = n->left ? n->left : n->right;
          free(x);
       }
-      else if(!n->left) {
-         buzzset_tree_t x = n;
-         n = n->right;
-         free(x);
-      }
-      /* Both children exist for this node */
+      /* Both children exist: unlink the smallest node on the right and
+       * move its data here. Its data must not be destroyed: it stays in
+       * the set. */
       else {
-         /* Look for the minimum id on the right of the node to eliminate */
-         buzzset_tree_t m = buzzset_tree_find_min(n->right);
-         /* Copy its value over the current root */
+         buzzset_tree_t* mp = &n->right;
+         while((*mp)->left) mp = &(*mp)->left;
+         buzzset_tree_t m = *mp;
+         *mp = m->right;
          n->data = m->data;
-         /* Delete the minimum node */
-         n->right = buzzset_tree_remove(s, n->right, m->data, removed);
+         free(m);
       }
    }
    return n;
