@@ -93,7 +93,11 @@ Today `0` and `nil` are false but `0.0` is true, although `0 == 0.0`.
 
 ### D4. Bytecode format
 
-- New `.bo` layout: magic number, version, function table (parameters, locals, stack size), checked at load time.
+- New `.bo` layout: magic number, version, fingerprint, function table (parameters, locals, stack size), checked at
+  load time.
+- The fingerprint is the 64-bit FNV-1a hash of the bytes after it, the same value as in the `.bdb` (5.1). The VM
+  checks it at load time and refuses damaged bytecode. Today's `.bo` files have no header: their fingerprint is the
+  hash of the whole file, computed at load time, so the `.bdb` files of M1 stay valid.
 - Opcodes 0-46 keep their numbers and meaning. New ones go after 46.
 - The new VM also loads today's `.bo` files.
 - `bzzc --target=classic` writes today's exact layout for BittyBuzz, and gives a clear error if the script uses a
@@ -346,7 +350,7 @@ Notes from M1:
 - **Fingerprint:** a 64-bit FNV-1a hash of the whole bytecode, stored in the `.bdb`. A debugger compares it with the hash
   of the bytecode it runs. Today's bytecode has no room for it without breaking today's VMs, and it does not need it:
   the hash is computed from the bytecode. So "the bytecode carries the same fingerprint" (5.1) moves to M3, with the
-  new bytecode format. **To confirm.**
+  new bytecode format (D4). **Confirmed** (2026-12-20): the fingerprint will be in both the bytecode and the `.bdb`.
 - `.bdb` version 2 starts with `BZDB` and holds files, positions, functions and local variables, in little endian.
   `buzzdebug_fromfile()` still reads the old format. The format is in `assembler.md`.
 - Precedence, from loosest: `or`, `and`, `not`, comparisons, `+ -`, `* /`, `%`, unary `-`, `^`, shifts, `& |`, `!`.
@@ -386,6 +390,8 @@ None of these needs a new VM, so you can use them early.
 ### M3. VM core (about 6,700 lines; replaces about 3,700)
 
 - [ ] Values, heap, strings, tables, frames, errors, bytecode format and loader (D4, D6, D7).
+- [ ] The bytecode carries the fingerprint (D4, 5.1). The loader checks it and refuses damaged bytecode; for today's
+      `.bo` files it computes it.
 - [ ] Captures by reference (D1), `0.0` (D2).
 - [ ] The existing libraries and swarm code run on top through the public C API.
 - [ ] Pause and resume at any instruction, also inside `foreach` and similar functions (D19).
