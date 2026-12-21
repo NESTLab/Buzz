@@ -105,6 +105,57 @@ extern "C" {
                                 const char* str);
 
    /**
+    * Adds a robot description (.bzi file): the names that the robot provides to scripts. With it,
+    * the compiler warns about unknown names and calls with the wrong number of arguments. With
+    * several descriptions, the script must work on all the robots. Descriptions never change the
+    * bytecode.
+    * The file is looked for when a script is compiled: as given, then, if the name is not an
+    * absolute path, with and without the extension .bzi in the include path and in the directory
+    * where Buzz installs its robot descriptions (BUZZ_ROBOT_DIR in buzz/config.h).
+    * @param c The compiler.
+    * @param fname The file name, or the name of an installed description such as "footbot".
+    */
+   extern void buzzc_add_robot(buzzc_t c,
+                               const char* fname);
+
+   /**
+    * Sets the version of the language. With 1, the words that Buzz 2 reserves (true, false,
+    * break, continue, import) are names, as in Buzz 1. The default is 2.
+    * @param c The compiler.
+    * @param std 1 or 2.
+    * @return 1 on success, 0 if the version is not 1 or 2.
+    */
+   extern int buzzc_set_standard(buzzc_t c,
+                                 int std);
+
+   /**
+    * Sets whether warnings are reported (the default). Errors are always reported.
+    * @param c The compiler.
+    * @param on 1 to report warnings, 0 not to.
+    */
+   extern void buzzc_set_warnings(buzzc_t c,
+                                  int on);
+
+   /**
+    * Sets the migration mode. The script is read as a Buzz 1 script, and the only warnings are
+    * about what means something else in Buzz 2: words that became reserved, operators whose
+    * precedence changed, and variables that closures will share instead of copying (D1).
+    * The script is compiled as usual.
+    * @param c The compiler.
+    * @param on 1 to turn it on, 0 to turn it off (the default).
+    */
+   extern void buzzc_set_migrate(buzzc_t c,
+                                 int on);
+
+   /**
+    * Returns the names that every script gets without a robot description, in the format of a
+    * robot description (.bzi): the names of the VM, and log(), which every host gives. Editors
+    * use it for completion and help.
+    * @return The description, a constant string.
+    */
+   extern const char* buzzc_builtin_names(void);
+
+   /**
     * Compiles a script file.
     * @param c The compiler.
     * @param fname The file name.

@@ -1,0 +1,42 @@
+# c ? a : b, a ?? b, true and false
+log(true, " ", false)
+log(1 > 0 ? "yes" : "no", " ", 0 ? "yes" : "no")
+# ?: is right-associative and has the lowest precedence
+function sign(n) { return n > 0 ? 1 : n < 0 ? -1 : 0 }
+log(sign(5), " ", sign(-3), " ", sign(0))
+v = 1 + 1 == 2 ? 10 + 1 : 20 + 2
+log(v)
+# Only the chosen branch runs
+calls = 0
+function count() { calls += 1 return calls }
+w = true ? count() : count()
+log(w, " ", calls)
+# ?? keeps everything that is not nil, 0 included
+t = { .zero = 0, .text = "" }
+log(t.zero ?? 5, " ", t.missing ?? 5, " ", nil ?? nil ?? 7)
+log(false ?? 3)
+# ?? binds tighter than comparisons, looser than + and -
+log(t.missing ?? 1 + 2, " ", t.missing ?? 2 > 1)
+# The right side runs only when needed
+calls = 0
+u = 4 ?? count()
+log(u, " ", calls)
+u = t.missing ?? count()
+log(u, " ", calls)
+# In a function, with locals
+function pick(a, b) {
+  var c = a ?? b
+  return c == nil ? "none" : c
+}
+log(pick(nil, 2), " ", pick(1, 2), " ", pick(nil, nil))
+#> 1 0
+#> yes no
+#> 1 -1 0
+#> 11
+#> 1 1
+#> 0 5 7
+#> 0
+#> 3 1
+#> 4 0
+#> 1 1
+#> 2 1 none

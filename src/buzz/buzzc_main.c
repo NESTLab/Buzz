@@ -13,17 +13,31 @@
 static void usage(const char* prog, FILE* f) {
    fprintf(f,
            "Usage:\n"
-           "\t%s [-I path1:path2:...] [-b bytecode.bo] [-d debug.bdb] [-a asm.basm] script.bzz\n\n"
+           "\t%s [options] script.bzz\n"
+           "\t%s --migrate [options] script.bzz\n\n"
            "Options:\n"
            "  -I, --include PATHS   also look for included files in these directories\n"
            "  -b, --bytecode FILE   bytecode file (default: script.bo)\n"
            "  -d, --debug FILE      debug information file (default: script.bdb)\n"
            "  -a, --asm FILE        also write the assembly\n"
+           "  -r, --robot FILE      the description of the robot (.bzi), to check names and\n"
+           "                        arguments; can be repeated for several kinds of robots\n"
+           "      --std=1           read the script as Buzz 1: true, false, break, continue\n"
+           "                        and import are names\n"
+           "      --migrate         list what means something else in Buzz 2 than in Buzz 1,\n"
+           "                        and write no file\n"
+           "  -c, --check           report errors and warnings, and write no file\n"
+           "      --builtins        print the names that every script gets, as a robot\n"
+           "                        description, and stop\n"
+           "  -w, --no-warnings     report only errors\n"
            "  -h, --help            show this help\n"
            "  -v, --version         show the version\n\n"
-           "Included files are looked for in the current directory, then in the directories of\n"
-           "BUZZ_INCLUDE_PATH, then in those given with -I.\n",
-           prog);
+           "Included files are looked for next to the file that includes them, in the current\n"
+           "directory, in the directories of BUZZ_INCLUDE_PATH, then in those given with -I.\n"
+           "A robot description, such as 'footbot', is looked for as given, then with and\n"
+           "without .bzi in the same directories as included files, then in\n"
+           "%s.\n",
+           prog, prog, BUZZ_ROBOT_DIR);
 }
 
 /* Replaces the extension of a file name */
@@ -43,6 +57,12 @@ int main(int argc, char** argv) {
       { "bytecode", required_argument, NULL, 'b' },
       { "debug",    required_argument, NULL, 'd' },
       { "asm",      required_argument, NULL, 'a' },
+      { "robot",    required_argument, NULL, 'r' },
+      { "std",      required_argument, NULL, 's' },
+      { "migrate",  no_argument,       NULL, 'm' },
+      { "no-warnings", no_argument,    NULL, 'w' },
+      { "check",    no_argument,       NULL, 'c' },
+      { "builtins", no_argument,       NULL, 'B' },
       { "help",     no_argument,       NULL, 'h' },
       { "version",  no_argument,       NULL, 'v' },
       { NULL, 0, NULL, 0 }
@@ -55,8 +75,10 @@ int main(int argc, char** argv) {
    const char* bo = NULL;
    const char* bdb = NULL;
    const char* basm = NULL;
+   int migrate = 0;
+   int check = 0;
    int opt;
-   while((opt = getopt_long(argc, argv, "I:b:d:a:hv", opts, NULL)) != -1) {
+   while((opt = getopt_long(argc, argv, "I:b:d:a:r:wchv", opts, NULL)) != -1) {
       switch(opt) {
          case 'I': {
             char* paths = strdup(optarg);
@@ -68,6 +90,25 @@ int main(int argc, char** argv) {
          case 'b': bo = optarg;   break;
          case 'd': bdb = optarg;  break;
          case 'a': basm = optarg; break;
+         case 'r': buzzc_add_robot(c, optarg); break;
+         case 's':
+            if(strcmp(optarg, "1") != 0 && strcmp(optarg, "2") != 0) {
+               fprintf(stderr, "%s: error: --std must be 1 or 2, not '%s'\n", argv[0], optarg);
+               buzzc_destroy(&c);
+               return 1;
+            }
+            buzzc_set_standard(c, optarg[0] - '0');
+            break;
+         case 'm':
+            migrate = 1;
+            buzzc_set_migrate(c, 1);
+            break;
+         case 'w': buzzc_set_warnings(c, 0); break;
+         case 'c': check = 1; break;
+         case 'B':
+            fputs(buzzc_builtin_names(), stdout);
+            buzzc_destroy(&c);
+            return 0;
          case 'h':
             usage(argv[0], stdout);
             buzzc_destroy(&c);
@@ -96,6 +137,13 @@ int main(int argc, char** argv) {
    /* Compile */
    int ok = buzzc_compile_file(c, script);
    buzzc_print_diags(c, stderr);
+   if(migrate || check) {
+      /* Only the messages */
+      free(bo_default);
+      free(bdb_default);
+      buzzc_destroy(&c);
+      return ok ? 0 : 1;
+   }
    /* Write the results */
    if(ok && !buzzc_write_bcode(c, bo)) {
       fprintf(stderr, "%s: error: can't write '%s': %s\n", argv[0], bo, strerror(errno));

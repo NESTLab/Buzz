@@ -37,7 +37,7 @@ function step() {
       log("F fb ", id, ": vstig[", key, "] = ", value, ", robot = ", robot)
     })
     # Print other known values in stigmergy
-    i = 0
+    var i = 0
     while(i < robots) {
       log("W fb ", id, ": vstig[", i, "] = ", s.get(i))
       i = i + 1
@@ -47,7 +47,7 @@ function step() {
   else {
     if(t == 100) {
       # Print other known values in stigmergy
-      i = 0
+      var i = 0
       while(i < robots) {
         log("W fb ", id, ": vstig[", i, "] = ", s.get(i))
         i = i + 1

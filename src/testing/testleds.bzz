@@ -6,6 +6,7 @@
 
 
 # Put your global variables here
+var count
 function hsv2rgb(hsv) {
   var rgb = {.r=0.0, .g=0.0, .b=0.0}
   var c = hsv.v * hsv.s

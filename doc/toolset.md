@@ -20,9 +20,9 @@ bzzc [options] <file.bzz>
 
 This command compiles a script `file.bzz` into two files: `file.bo` (the bytecode file), and `file.bdb` (the debugging information file).
 
-Errors are written as `file:line:column: error: message`, followed by the line of the script and a `^` under the column. `bzzc` reports several errors in one run, up to 20.
+Errors are written as `file:line:column: error: message`, followed by the line of the script and a `^` under the column. `bzzc` reports several errors in one run, up to 20. Warnings, written `file:line:column: warning: message`, point at code that compiles but is probably wrong (see the [list of warnings](technical-specifications/syntax.md#warnings)); they don't stop the compilation. Messages come in the order of the files and lines.
 
-Included files are looked for as written, relative to the current directory, then in the directories of `BUZZ_INCLUDE_PATH`, then in those given with `-I`.
+Included files are looked for next to the file that includes them, then as written, relative to the current directory, then in the directories of `BUZZ_INCLUDE_PATH`, then in those given with `-I`.
 
 The `bzzc` command accepts the following options:
 
@@ -30,6 +30,12 @@ The `bzzc` command accepts the following options:
   * `-b|--bytecode file.bo`: specifies an explicit name for the bytecode file
   * `-d|--debug file.bdb`: specifies an explicit name for the debugging information file
   * `-a|--asm file.basm`: also writes the assembly code
+  * `-r|--robot robot`: checks the script against a [robot description](technical-specifications/syntax.md#robot-descriptions): a `.bzi` file, or the name of one, such as `footbot`. The option can be repeated for a script meant for several kinds of robots. A description is looked for as given, then, with and without `.bzi`, in the same directories as included files, then in `$PREFIX/share/buzz/robots`, where Buzz installs `footbot`, `eyebot`, `spiri` and `rosbuzz`. Without this option, `bzzc` lists the names that the robot must provide in a single note.
+  * `--std=1`: reads the script as Buzz 1, where `true`, `false`, `break`, `continue` and `import` are names. The rest of the language is Buzz 2.
+  * `--migrate`: lists, as warnings, the places of a Buzz 1 script that mean something else in Buzz 2 (operator precedence, short-circuiting, `return` followed by a value on the next line, a file included twice, lambda parameters that hide parent variables, variables that closures will share, the words that Buzz 2 reserves), and writes no file. It reads the script as `--std=1` does.
+  * `-c|--check`: reports errors and warnings, and writes no file
+  * `--builtins`: prints the names that every script gets, the names of the VM and `log`, as a robot description, and stops
+  * `-w|--no-warnings`: reports only errors
   * `-h|--help`: shows help on the command line
   * `-v|--version`: shows the version
 
@@ -117,6 +123,8 @@ include(UseBuzz)
 buzz_make(script1.bzz)
 # Compile a script that includes dep1.bzz and dep2.bzz
 buzz_make(script2.bzz INCLUDES dep1.bzz dep2.bzz)
+# Compile a script for foot-bots, and check it against their description
+buzz_make(script3.bzz ROBOTS footbot)
 ```
 
 #### 2. Buzz is an optional tool in your project
@@ -132,3 +140,38 @@ if(BUZZ_FOUND)
   buzz_make(script2.bzz INCLUDES inc1.bzz inc2.bzz)
 endif(BUZZ_FOUND)
 ```
+
+`ROBOTS` takes the same values as `bzzc --robot`: the name of an installed description, or a `.bzi` file of the project, whose changes then trigger a new compilation.
+
+## Emacs
+
+Buzz installs a major mode for Emacs, `buzz-mode`, in `$PREFIX/share/buzz/emacs`. It works with Emacs 27.1 or later.
+To use it, add to your init file:
+
+```elisp
+(add-to-list 'load-path "/usr/local/share/buzz/emacs")
+(require 'buzz-mode)
+(add-hook 'buzz-mode-hook #'flymake-mode)
+```
+
+You can also install the file with `M-x package-install-file`. The mode opens `.bzz` scripts and `.bzi` robot
+descriptions, and gives:
+
+  * highlighting and indentation (`buzz-indent-level`, 2 spaces by default);
+  * the errors and warnings of `bzzc` as you type, with `flymake-mode`; `M-g n` and `M-g p` go from one to the next;
+  * `C-c C-c` to compile the script with `bzzc` (with a prefix argument, you can edit the command first);
+  * completion (`C-M-i`) of the built-in names, of those of the robot and of those of the script, and help in the echo
+    area: the arguments of the function you are calling, and the comment of the robot description;
+  * the functions of the script in `M-x imenu`, and in the mode line with `which-function-mode`;
+  * closing brackets and quotes typed for you (`buzz-electric-pair`).
+
+The variable `buzz-robots` lists the robot descriptions to check scripts against, as `bzzc --robot` does, and
+`buzz-include-path` the directories of `bzzc -I`. Set them for a project in its `.dir-locals.el`:
+
+```elisp
+((buzz-mode . ((buzz-robots . ("footbot"))
+               (buzz-include-path . ("lib")))))
+```
+
+`buzz-bzzc-program` is the compiler to use, `bzzc` by default. If the robot descriptions are not installed where `bzzc`
+looks for them, set `buzz-robot-directory`.

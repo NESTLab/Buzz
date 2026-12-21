@@ -1,6 +1,7 @@
 # A table with more than 255 elements
 #@ sim -n 2 -s 3 -b 10000
 #@ xfail M5 the number of elements is sent in one byte
+var wrong
 function init() {
   neighbors.listen("t", function(vid, v, rid) {
     wrong = 0

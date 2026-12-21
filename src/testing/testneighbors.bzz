@@ -1,3 +1,5 @@
+var s
+var o
 function init() {
   s = swarm.create(1)
   s.select(id % 2 == 0)

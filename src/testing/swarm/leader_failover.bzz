@@ -2,6 +2,7 @@
 #@ sim -n 49 -s 200 -l 0.3 -k 0@50
 #@ count
 include "leader.bzz"
+var before
 function init() { leader_init() }
 function step() {
   nbr_step()

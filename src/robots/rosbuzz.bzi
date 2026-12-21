@@ -1,0 +1,65 @@
+#
+# ROSBuzz, the Buzz node for ROS drones (github.com/MISTLab/ROSBuzz, branch master,
+# src/buzz_utility.cpp and src/buzzuav_closures.cpp).
+#
+
+# Print their arguments in the ROS log, after the robot id
+function print(values...)
+function log(values...)
+function debug(values...)
+
+# Flight
+
+# Moves by (dx, dy, dheight) and turns by dyaw
+function goto_abs(dx, dy, dheight, dyaw)
+# Stores a GPS goal; with -1, -1, -1 it takes the next waypoint of the waypoint file
+function storegoal(latitude, longitude, altitude)
+function uav_takeoff(altitude)
+function uav_land()
+function gohome()
+function arm()
+function disarm()
+# Sends the GPS goal on the boundary when the robot is outside the polygon.
+# The table has at least 5 entries with .x and .y; entry 0 is the robot.
+function geofence(polygon)
+
+# Camera
+function setgimbal(time, pitch, roll, yaw)
+function takepicture()
+
+# Fleet
+
+# Adds a target if it is within 100 m
+function add_targetrb(longitude, latitude, id)
+# The table has .id, .ba, .gp, .xb, .st
+function add_neighborStatus(status)
+function export_map(grid)
+function reset_rc()
+# The table has .np, the vertices 0 to np-1 and then the sites, each with .x and .y
+function voronoi(points)
+
+# Number of robots in the swarm
+var ROBOTS
+# 1 when collision avoidance is on
+var CA_ON
+# The state of the script, which ROSBuzz reads. ROSBuzz also sets it to "TURNEDOFF", but on
+# branch master it misspells it BMVSTATE there.
+var BVMSTATE
+
+# battery.voltage, battery.current, battery.capacity
+var battery
+# xbee_status.deque_full, .rssi, .raw_packet_loss, .filtered_packet_loss, .api_rssi
+var xbee_status
+# proximity[0] to proximity[4], each with .value and .angle; 4 is the bottom sensor
+var proximity
+# pose.position.latitude, .longitude, .altitude, .x, .y; pose.orientation.yaw
+var pose
+# flight.rc_cmd, flight.status
+var flight
+# rc_goto.id, .latitude, .longitude, .altitude
+var rc_goto
+# cur_goal.latitude, .longitude, .altitude
+var cur_goal
+# Only when there are detections: yolo_boxes.size, then yolo_boxes["0"], ... with
+# .class, .probability, .xmin, .xmax, .ymin, .ymax
+var yolo_boxes

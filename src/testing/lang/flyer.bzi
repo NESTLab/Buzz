@@ -1,0 +1,5 @@
+# A test robot that flies
+include "lib/robot_common.bzi"
+function goto(x, y, z = 0)
+function takeoff()
+var battery.level

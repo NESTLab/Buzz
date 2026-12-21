@@ -1,5 +1,6 @@
 # D1: closures share the variables of their parent
 #@ xfail M3 closures get a copy
+#@ warnings
 function f() {
   var n = 0
   foreach({ .a = 1, .b = 2 }, function(k, v) { n = n + v })
@@ -11,6 +12,11 @@ function g() {
   log(fact(5))
 }
 g()
+function h() {
+  function fib(n) { if(n < 2) return n return fib(n - 1) + fib(n - 2) }
+  log(fib(10))
+}
+h()
 function counter() {
   var n = 0
   return { .up = function() { n = n + 1 }, .get = function() { return n } }
@@ -19,6 +25,9 @@ c = counter()
 c.up()
 c.up()
 log(c.get())
+#> new_capture_by_reference.bzz:11:58: warning: 'fact' is nil here: a function gets a copy of the variables around it when it is created, and 'fact' gets its value after that
+#> new_capture_by_reference.bzz:16:46: warning: 'fib' is nil here: a function gets a copy of the variables around it when it is created, and 'fib' gets its value after that
 #> 3
 #> 120
+#> 55
 #> 2

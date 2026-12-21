@@ -25,8 +25,8 @@ arrows = {}
 arrows.wrap = function(f) {
   return {
     .f = f,
-    .next = function(f) {
-      self.n = arrows.wrap(f)
+    .next = function(g) {
+      self.n = arrows.wrap(g)
       return self.n
     }
   }

@@ -1,4 +1,5 @@
 # A newline ends a statement unless the next token can continue it
+#@ warnings
 function g(x) { return x }
 a = g
 (3)
@@ -11,6 +12,7 @@ c = t
   .f()
   .g()
 log(c)
+#> newlines.bzz:5:1: warning: this '(' at the start of a line continues the expression of the line before, as a call; if that is not what you mean, end that line with ';'
 #> 3
 #> 3
 #> 9

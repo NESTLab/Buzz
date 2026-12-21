@@ -1,0 +1,22 @@
+# Robot descriptions: names that only some robots have must be tested first
+#@ compile-only
+#@ bzzc --robot wheels --robot flyer.bzi
+log(pose)
+set_wheels(1, 1)
+if(goto != nil) goto(1, 2)
+if(battery and battery.level < 10) log("low")
+if(not takeoff) log("no takeoff") else takeoff()
+x = leds != nil ? leds.set(1) : 0
+if(takeoff) {
+  # A test of one name does not cover the others; the warning comes once per name
+  goto(1, 2, 3)
+}
+goto(1)
+leds.set(1, 2, 3)
+fly()
+#> compile_robots.bzz:5:1: warning: 'set_wheels' exists only on wheels: test 'if(set_wheels != nil)' before using it
+#> compile_robots.bzz:12:3: warning: 'goto' exists only on flyer: test 'if(goto != nil)' before using it
+#> compile_robots.bzz:14:1: warning: goto() takes 2 to 3 arguments on flyer, but this call gives 1
+#> compile_robots.bzz:15:1: warning: 'leds' exists only on wheels: test 'if(leds != nil)' before using it
+#> compile_robots.bzz:15:6: warning: leds.set() takes 1 to 2 arguments on wheels, but this call gives 3
+#> compile_robots.bzz:16:1: warning: 'fly' is not defined: the script never assigns it, and the robots do not provide it

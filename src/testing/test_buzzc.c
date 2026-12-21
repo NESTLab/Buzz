@@ -156,7 +156,7 @@ static void test_errors() {
    CHECK(buzzc_debug(c) == NULL);
    CHECK(!buzzc_write_bcode(c, "test_buzzc_bad.bo"));
    /* The compiler can be used again */
-   CHECK(buzzc_compile_string(c, "good.bzz", "log(1)\n"));
+   CHECK(buzzc_compile_string(c, "good.bzz", "x = 1\n"));
    CHECK(buzzc_diag_count(c) == 0);
    /* A missing file */
    CHECK(!buzzc_compile_file(c, "no/such/file.bzz"));
@@ -218,10 +218,77 @@ static void test_old_bdb() {
 /****************************************/
 /****************************************/
 
+/*
+ * Warnings, robot descriptions, --std=1 and --migrate.
+ */
+static int has_diag(buzzc_t c, buzzc_severity_e sev, const char* text) {
+   for(uint32_t i = 0; i < buzzc_diag_count(c); ++i) {
+      buzzc_diag_t d = buzzc_diag_get(c, i);
+      if(d->severity == sev && strstr(d->message, text)) return 1;
+   }
+   return 0;
+}
+
+static void test_options() {
+   buzzc_t c = buzzc_new();
+   /* Without a robot description, one note lists the unknown names */
+   CHECK(buzzc_compile_string(c, "w.bzz", "set_wheels(1, 2)\nlog(id)\n"));
+   CHECK(buzzc_diag_count(c) == 1);
+   CHECK(has_diag(c, BUZZC_NOTE, "provide them: set_wheels ("));
+   /* log counts as built in: every host has it */
+   CHECK(buzzc_compile_string(c, "l.bzz", "log(id)\n"));
+   CHECK(buzzc_diag_count(c) == 0);
+   /* Warnings can be turned off */
+   buzzc_set_warnings(c, 0);
+   CHECK(buzzc_compile_string(c, "w.bzz", "set_wheels(1, 2)\nlog(id)\n"));
+   CHECK(buzzc_diag_count(c) == 0);
+   buzzc_set_warnings(c, 1);
+   /* A robot description */
+   FILE* f = fopen("test_buzzc_robot.bzi", "w");
+   CHECK(f != NULL);
+   if(f) {
+      fprintf(f, "# A robot\nfunction set_wheels(left, right)\nfunction log(values...)\nvar pose\n"
+              "function leds.set(color, which = nil)\n");
+      fclose(f);
+   }
+   buzzc_add_robot(c, "test_buzzc_robot.bzi");
+   CHECK(buzzc_compile_string(c, "r.bzz",
+                              "set_wheels(1, 2)\nlog(id, pose)\nleds.set(1)\nleds.set(1, 2, 3)\n"
+                              "set_wheel(1, 2)\nset_wheels(1)\n"));
+   CHECK(buzzc_diag_count(c) == 3);
+   CHECK(has_diag(c, BUZZC_WARNING, "leds.set() takes 1 to 2 arguments on test_buzzc_robot"));
+   CHECK(has_diag(c, BUZZC_WARNING, "'set_wheel' is not defined"));
+   CHECK(has_diag(c, BUZZC_WARNING, "set_wheels() takes 2 arguments on test_buzzc_robot"));
+   /* A missing description is an error */
+   buzzc_t c2 = buzzc_new();
+   buzzc_add_robot(c2, "no_such_robot");
+   CHECK(!buzzc_compile_string(c2, "r.bzz", "x = 1\n"));
+   CHECK(has_diag(c2, BUZZC_ERROR, "can't find the robot description 'no_such_robot'"));
+   buzzc_destroy(&c2);
+   /* Buzz 1 has fewer reserved words */
+   CHECK(!buzzc_compile_string(c, "s.bzz", "true = 3\n"));
+   CHECK(buzzc_set_standard(c, 1));
+   CHECK(!buzzc_set_standard(c, 3));
+   CHECK(buzzc_compile_string(c, "s.bzz", "true = 3\n"));
+   CHECK(buzzc_set_standard(c, 2));
+   /* Migration: only the changes of meaning */
+   buzzc_set_migrate(c, 1);
+   CHECK(buzzc_compile_string(c, "m.bzz",
+                              "x = -2^2\nwhile(true) { }\nunused = 1\n"
+                              "function f() { var n = 0 var g = function() { n = 1 } }\n"));
+   CHECK(has_diag(c, BUZZC_WARNING, "'(-x)^y'"));
+   CHECK(has_diag(c, BUZZC_WARNING, "'true' is a variable in Buzz 1"));
+   CHECK(has_diag(c, BUZZC_WARNING, "will share the variable"));
+   CHECK(!has_diag(c, BUZZC_WARNING, "never used"));
+   buzzc_destroy(&c);
+   remove("test_buzzc_robot.bzi");
+}
+
 int main() {
    test_compile();
    test_errors();
    test_old_bdb();
+   test_options();
    if(failures) {
       fprintf(stderr, "%d checks failed\n", failures);
       return 1;

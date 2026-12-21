@@ -51,7 +51,7 @@ function foo() {
       .y = { # Table with 4 elements
         .c = function(s) {
           log(".x.y['c'](); ", self)
-          return function(s) {
+          return function(t) {
             log("<anonymous>(); ", self)
           }
         },

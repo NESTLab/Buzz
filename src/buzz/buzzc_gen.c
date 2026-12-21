@@ -18,6 +18,10 @@
  *
  * Each instruction takes the position of the part of the script it comes from: an operation
  * that fails points to its operator, a call to the name of the function.
+ *
+ * Everything the compiler of Buzz 2 adds before M3 runs on today's VM, with today's
+ * instructions. Default parameter values need the VM to give nil for missing arguments: see
+ * buzzc_gen_defaults().
  */
 
 /****************************************/
@@ -27,6 +31,9 @@ struct buzzc_gen_s {
    buzzc_t c;
    /* Functions waiting to be generated */
    BUZZC_VEC(buzzc_fun_t) pending;
+   /* Where break and continue go in the innermost loop */
+   uint32_t lbreak;
+   uint32_t lcontinue;
 };
 typedef struct buzzc_gen_s* buzzc_gen_t;
 
@@ -78,23 +85,15 @@ static void buzzc_emit_string(buzzc_gen_t g, const char* s, uint32_t len, buzzc_
 }
 
 /*
- * Integers and numbers are read as today: an integer is cut to 32 bits, a number
- * rounded to the nearest float.
+ * Integers and numbers. The resolver checked that integers fit in 32 bits; 0x80000000 and
+ * above are negative, as in C.
  */
 static int32_t buzzc_int_value(buzzc_node_t n) {
-   char buf[64];
-   uint32_t len = n->len < sizeof(buf) - 1 ? n->len : sizeof(buf) - 1;
-   memcpy(buf, n->str, len);
-   buf[len] = 0;
-   return (int32_t)(uint32_t)strtoul(buf, NULL, 10);
+   return (int32_t)(uint32_t)buzzc_int_literal(n->str, n->len);
 }
 
 static float buzzc_float_value(buzzc_node_t n) {
-   char buf[512];
-   uint32_t len = n->len < sizeof(buf) - 1 ? n->len : sizeof(buf) - 1;
-   memcpy(buf, n->str, len);
-   buf[len] = 0;
-   return strtof(buf, NULL);
+   return buzzc_float_literal(n->str, n->len);
 }
 
 /*
@@ -293,6 +292,40 @@ static void buzzc_gen_expr(buzzc_gen_t g, buzzc_node_t n) {
             buzzc_emit(g, BUZZVM_INSTR_TPUT, k->pos);
          }
          break;
+      case BUZZC_N_ARRAY:
+         buzzc_emit(g, BUZZVM_INSTR_PUSHT, n->pos);
+         for(uint32_t i = 0; i < n->nlist; ++i) {
+            buzzc_node_t v = n->list[i];
+            buzzc_emit(g, BUZZVM_INSTR_DUP, v->pos);
+            buzzc_emit_i(g, BUZZVM_INSTR_PUSHI, (int32_t)i, v->pos);
+            buzzc_gen_expr(g, v);
+            buzzc_emit(g, BUZZVM_INSTR_TPUT, v->pos);
+         }
+         break;
+      case BUZZC_N_COND: {
+         uint32_t lelse = buzzc_label(g);
+         uint32_t lend = buzzc_label(g);
+         buzzc_jump_false(g, n->a, lelse);
+         buzzc_gen_expr(g, n->b);
+         buzzc_emit_l(g, BUZZVM_INSTR_JUMP, lend, n->pos);
+         buzzc_place(g, lelse);
+         buzzc_gen_expr(g, n->c);
+         buzzc_place(g, lend);
+         break;
+      }
+      case BUZZC_N_COALESCE: {
+         /* Keep the value if it is not nil, otherwise compute the other one */
+         uint32_t lend = buzzc_label(g);
+         buzzc_gen_expr(g, n->a);
+         buzzc_emit(g, BUZZVM_INSTR_DUP, n->pos);
+         buzzc_emit(g, BUZZVM_INSTR_PUSHNIL, n->pos);
+         buzzc_emit(g, BUZZVM_INSTR_NEQ, n->pos);
+         buzzc_emit_l(g, BUZZVM_INSTR_JUMPNZ, lend, n->pos);
+         buzzc_emit(g, BUZZVM_INSTR_POP, n->pos);
+         buzzc_gen_expr(g, n->b);
+         buzzc_place(g, lend);
+         break;
+      }
       case BUZZC_N_FUNCTION:
          buzzc_emit_l(g, BUZZVM_INSTR_PUSHL, buzzc_function_label(g, n->fun), n->pos);
          break;
@@ -321,6 +354,154 @@ static void buzzc_gen_block(buzzc_gen_t g, buzzc_node_t b) {
    }
 }
 
+/*
+ * Temporaries of an assignment (see buzzc_declare_temps() in the resolver): local slots in a
+ * function, hidden global variables "$1" and "$2" outside functions.
+ */
+static void buzzc_tmp_name(char* buf, uint32_t i) {
+   buf[0] = '$';
+   buf[1] = (char)('1' + i);
+   buf[2] = 0;
+}
+
+static void buzzc_tmp_store_begin(buzzc_gen_t g, buzzc_node_t n, uint32_t i) {
+   if(n->tmp[i]) return;
+   char name[3];
+   buzzc_tmp_name(name, i);
+   buzzc_emit_string(g, name, 2, n->pos);
+}
+
+static void buzzc_tmp_store_end(buzzc_gen_t g, buzzc_node_t n, uint32_t i) {
+   if(n->tmp[i]) buzzc_emit_i(g, BUZZVM_INSTR_LSTORE, (int32_t)n->tmp[i]->slot, n->pos);
+   else buzzc_emit(g, BUZZVM_INSTR_GSTORE, n->pos);
+}
+
+static void buzzc_tmp_load(buzzc_gen_t g, buzzc_node_t n, uint32_t i) {
+   if(n->tmp[i]) {
+      buzzc_emit_i(g, BUZZVM_INSTR_LLOAD, (int32_t)n->tmp[i]->slot, n->pos);
+      return;
+   }
+   char name[3];
+   buzzc_tmp_name(name, i);
+   buzzc_emit_string(g, name, 2, n->pos);
+   buzzc_emit(g, BUZZVM_INSTR_GLOAD, n->pos);
+}
+
+/* Creates the local temporaries, before anything is computed */
+static void buzzc_tmp_create(buzzc_gen_t g, buzzc_node_t n) {
+   for(uint32_t i = 0; i < n->ntmp; ++i) {
+      if(!n->tmp[i]) continue;
+      buzzc_emit(g, BUZZVM_INSTR_PUSHNIL, n->pos);
+      buzzc_emit_i(g, BUZZVM_INSTR_LSTORE, (int32_t)n->tmp[i]->slot, n->pos);
+   }
+}
+
+/* Removes the local temporaries, and forgets the values of the global ones */
+static void buzzc_tmp_release(buzzc_gen_t g, buzzc_node_t n) {
+   if(n->ntmp == 0) return;
+   if(n->tmp[0]) {
+      buzzc_emit_i(g, BUZZVM_INSTR_LREMOVE, (int32_t)n->ntmp, n->pos);
+      return;
+   }
+   for(uint32_t i = 0; i < n->ntmp; ++i) {
+      char name[3];
+      buzzc_tmp_name(name, i);
+      buzzc_emit_string(g, name, 2, n->pos);
+      buzzc_emit(g, BUZZVM_INSTR_PUSHNIL, n->pos);
+      buzzc_emit(g, BUZZVM_INSTR_GSTORE, n->pos);
+   }
+}
+
+/*
+ * t.k op= v and t[k] op= v. The table and the key are needed twice, by tget and by tput; those
+ * that can't be computed twice are kept in temporaries.
+ */
+static void buzzc_gen_compound(buzzc_gen_t g, buzzc_node_t n) {
+   buzzc_node_t t = n->a;
+   buzzc_tmp_create(g, n);
+   int tt = -1, kt = -1;
+   uint32_t ntmp = 0;
+   if(!buzzc_is_pure(t->a)) {
+      tt = (int)ntmp++;
+      buzzc_tmp_store_begin(g, n, (uint32_t)tt);
+      buzzc_gen_expr(g, t->a);
+      buzzc_tmp_store_end(g, n, (uint32_t)tt);
+   }
+   if(t->kind == BUZZC_N_INDEX && !buzzc_is_pure(t->b)) {
+      kt = (int)ntmp++;
+      buzzc_tmp_store_begin(g, n, (uint32_t)kt);
+      buzzc_gen_expr(g, t->b);
+      buzzc_tmp_store_end(g, n, (uint32_t)kt);
+   }
+   for(int copy = 0; copy < 2; ++copy) {
+      if(tt >= 0) buzzc_tmp_load(g, n, (uint32_t)tt);
+      else buzzc_gen_expr(g, t->a);
+      if(t->kind == BUZZC_N_MEMBER) buzzc_emit_string(g, t->str, t->len, t->pos);
+      else if(kt >= 0) buzzc_tmp_load(g, n, (uint32_t)kt);
+      else buzzc_gen_expr(g, t->b);
+   }
+   buzzc_emit(g, BUZZVM_INSTR_TGET, t->pos);
+   buzzc_gen_expr(g, n->b);
+   buzzc_emit(g, buzzc_binop(n->op), n->pos);
+   buzzc_emit(g, BUZZVM_INSTR_TPUT, t->pos);
+   buzzc_tmp_release(g, n);
+}
+
+/*
+ * The key of a variable of var {a, b} = ... (its name) or var [a, b] = ... (its position).
+ */
+static void buzzc_gen_destruct_key(buzzc_gen_t g, buzzc_node_t n, uint32_t i) {
+   buzzc_node_t v = n->list[i];
+   if(n->op == BUZZC_TOK_LBRACE) buzzc_emit_string(g, v->str, v->len, v->pos);
+   else buzzc_emit_i(g, BUZZVM_INSTR_PUSHI, (int32_t)i, v->pos);
+}
+
+static void buzzc_gen_destruct(buzzc_gen_t g, buzzc_node_t n) {
+   if(n->list[0]->sym) {
+      /* Local variables: each slot is created, in order, by its first store */
+      buzzc_gen_expr(g, n->a);
+      for(uint32_t i = 0; i < n->nlist; ++i) {
+         buzzc_node_t v = n->list[i];
+         if(i + 1 < n->nlist) buzzc_emit(g, BUZZVM_INSTR_DUP, v->pos);
+         buzzc_gen_destruct_key(g, n, i);
+         buzzc_emit(g, BUZZVM_INSTR_TGET, v->pos);
+         buzzc_emit_i(g, BUZZVM_INSTR_LSTORE, (int32_t)v->sym->slot, v->pos);
+      }
+      uint32_t from = buzzc_label(g);
+      buzzc_place(g, from);
+      for(uint32_t i = 0; i < n->nlist; ++i) n->list[i]->sym->lab_from = from;
+      return;
+   }
+   /* Global variables: gstore wants the name under the value */
+   if(n->ntmp) {
+      buzzc_tmp_store_begin(g, n, 0);
+      buzzc_gen_expr(g, n->a);
+      buzzc_tmp_store_end(g, n, 0);
+   }
+   for(uint32_t i = 0; i < n->nlist; ++i) {
+      buzzc_node_t v = n->list[i];
+      buzzc_emit_string(g, v->str, v->len, v->pos);
+      if(n->ntmp) buzzc_tmp_load(g, n, 0);
+      else buzzc_gen_expr(g, n->a);
+      buzzc_gen_destruct_key(g, n, i);
+      buzzc_emit(g, BUZZVM_INSTR_TGET, v->pos);
+      buzzc_emit(g, BUZZVM_INSTR_GSTORE, v->pos);
+   }
+   buzzc_tmp_release(g, n);
+}
+
+/*
+ * The body of a loop: break and continue go to the given labels.
+ */
+static void buzzc_gen_loop_body(buzzc_gen_t g, buzzc_node_t body, uint32_t lbreak, uint32_t lcontinue) {
+   uint32_t ob = g->lbreak, oc = g->lcontinue;
+   g->lbreak = lbreak;
+   g->lcontinue = lcontinue;
+   buzzc_gen_block(g, body);
+   g->lbreak = ob;
+   g->lcontinue = oc;
+}
+
 static void buzzc_gen_stat(buzzc_gen_t g, buzzc_node_t n) {
    switch(n->kind) {
       case BUZZC_N_VAR:
@@ -342,8 +523,20 @@ static void buzzc_gen_stat(buzzc_gen_t g, buzzc_node_t n) {
             buzzc_emit(g, BUZZVM_INSTR_GSTORE, n->pos);
          }
          break;
+      case BUZZC_N_DESTRUCT:
+         buzzc_gen_destruct(g, n);
+         break;
       case BUZZC_N_FUNDEF:
-         /* Registered before the global code runs */
+         if(n->sym) {
+            /* A local function: like 'var name = function...' */
+            buzzc_emit(g, BUZZVM_INSTR_PUSHNIL, n->pos);
+            buzzc_emit_i(g, BUZZVM_INSTR_LSTORE, (int32_t)n->sym->slot, n->pos);
+            n->sym->lab_from = buzzc_label(g);
+            buzzc_place(g, n->sym->lab_from);
+            buzzc_emit_l(g, BUZZVM_INSTR_PUSHL, buzzc_function_label(g, n->a->fun), n->pos);
+            buzzc_emit_i(g, BUZZVM_INSTR_LSTORE, (int32_t)n->sym->slot, n->pos);
+         }
+         /* Functions of the global scope are registered before the global code runs */
          break;
       case BUZZC_N_IF: {
          uint32_t lelse = buzzc_label(g);
@@ -364,7 +557,7 @@ static void buzzc_gen_stat(buzzc_gen_t g, buzzc_node_t n) {
          uint32_t lend = buzzc_label(g);
          buzzc_place(g, lstart);
          buzzc_jump_false(g, n->a, lend);
-         buzzc_gen_block(g, n->b);
+         buzzc_gen_loop_body(g, n->b, lend, lstart);
          buzzc_emit_l(g, BUZZVM_INSTR_JUMP, lstart, n->pos);
          buzzc_place(g, lend);
          break;
@@ -372,15 +565,31 @@ static void buzzc_gen_stat(buzzc_gen_t g, buzzc_node_t n) {
       case BUZZC_N_FOR: {
          buzzc_gen_stat(g, n->a);
          uint32_t lcond = buzzc_label(g);
+         uint32_t lnext = buzzc_label(g);
          uint32_t lend = buzzc_label(g);
          buzzc_place(g, lcond);
          buzzc_jump_false(g, n->b, lend);
-         buzzc_gen_block(g, n->d);
+         buzzc_gen_loop_body(g, n->d, lend, lnext);
+         buzzc_place(g, lnext);
          buzzc_gen_stat(g, n->c);
          buzzc_emit_l(g, BUZZVM_INSTR_JUMP, lcond, n->pos);
          buzzc_place(g, lend);
+         /* The variable of for(var ...) */
+         if(n->scope && n->scope->syms.size > 0) {
+            uint32_t lgone = buzzc_label(g);
+            buzzc_place(g, lgone);
+            for(uint32_t i = 0; i < n->scope->syms.size; ++i)
+               n->scope->syms.data[i]->lab_to = lgone;
+            buzzc_emit_i(g, BUZZVM_INSTR_LREMOVE, (int32_t)n->scope->syms.size, n->endpos);
+         }
          break;
       }
+      case BUZZC_N_BREAK:
+      case BUZZC_N_CONTINUE:
+         if(n->count > 0) buzzc_emit_i(g, BUZZVM_INSTR_LREMOVE, (int32_t)n->count, n->pos);
+         buzzc_emit_l(g, BUZZVM_INSTR_JUMP,
+                      n->kind == BUZZC_N_BREAK ? g->lbreak : g->lcontinue, n->pos);
+         break;
       case BUZZC_N_RETURN:
          if(n->a) {
             buzzc_gen_expr(g, n->a);
@@ -390,13 +599,23 @@ static void buzzc_gen_stat(buzzc_gen_t g, buzzc_node_t n) {
          break;
       case BUZZC_N_ASSIGN: {
          buzzc_node_t t = n->a;
-         if(t->kind == BUZZC_N_NAME && t->sym) {
+         if(n->op && t->kind != BUZZC_N_NAME) {
+            buzzc_gen_compound(g, n);
+         }
+         else if(t->kind == BUZZC_N_NAME && t->sym) {
+            if(n->op) buzzc_emit_i(g, BUZZVM_INSTR_LLOAD, (int32_t)t->sym->slot, t->pos);
             buzzc_gen_expr(g, n->b);
+            if(n->op) buzzc_emit(g, buzzc_binop(n->op), n->pos);
             buzzc_emit_i(g, BUZZVM_INSTR_LSTORE, (int32_t)t->sym->slot, t->pos);
          }
          else if(t->kind == BUZZC_N_NAME) {
             buzzc_emit_string(g, t->str, t->len, t->pos);
+            if(n->op) {
+               buzzc_emit_string(g, t->str, t->len, t->pos);
+               buzzc_emit(g, BUZZVM_INSTR_GLOAD, t->pos);
+            }
             buzzc_gen_expr(g, n->b);
+            if(n->op) buzzc_emit(g, buzzc_binop(n->op), n->pos);
             buzzc_emit(g, BUZZVM_INSTR_GSTORE, t->pos);
          }
          else {
@@ -428,9 +647,37 @@ static void buzzc_gen_stat(buzzc_gen_t g, buzzc_node_t n) {
 /****************************************/
 /****************************************/
 
+/*
+ * Default values of parameters: a parameter that is nil, because the argument is missing or is
+ * nil, gets its default value. First, all the parameters get a slot, in case the closures that the
+ * default values create copy the activation record. Today's VM gives nil for a missing argument
+ * and creates the slots up to the one it stores; before Buzz 2 it stopped with "not enough local
+ * symbols" instead.
+ */
+static void buzzc_gen_defaults(buzzc_gen_t g, buzzc_node_t fn) {
+   uint32_t first = fn->nlist;
+   while(first > 0 && fn->list[first-1]->a) --first;
+   if(first == fn->nlist) return;
+   buzzc_node_t last = fn->list[fn->nlist - 1];
+   buzzc_emit_i(g, BUZZVM_INSTR_LLOAD, (int32_t)last->sym->slot, last->pos);
+   buzzc_emit_i(g, BUZZVM_INSTR_LSTORE, (int32_t)last->sym->slot, last->pos);
+   for(uint32_t i = first; i < fn->nlist; ++i) {
+      buzzc_node_t p = fn->list[i];
+      uint32_t lskip = buzzc_label(g);
+      buzzc_emit_i(g, BUZZVM_INSTR_LLOAD, (int32_t)p->sym->slot, p->pos);
+      buzzc_emit(g, BUZZVM_INSTR_PUSHNIL, p->pos);
+      buzzc_emit(g, BUZZVM_INSTR_NEQ, p->pos);
+      buzzc_emit_l(g, BUZZVM_INSTR_JUMPNZ, lskip, p->pos);
+      buzzc_gen_expr(g, p->a);
+      buzzc_emit_i(g, BUZZVM_INSTR_LSTORE, (int32_t)p->sym->slot, p->pos);
+      buzzc_place(g, lskip);
+   }
+}
+
 static void buzzc_gen_function(buzzc_gen_t g, buzzc_fun_t f) {
    buzzc_node_t fn = f->node;
    buzzc_place(g, f->lab_entry);
+   buzzc_gen_defaults(g, fn);
    buzzc_node_t body = fn->a;
    for(uint32_t i = 0; i < body->nlist; ++i)
       buzzc_gen_stat(g, body->list[i]);
@@ -453,6 +700,7 @@ static void buzzc_gen_function(buzzc_gen_t g, buzzc_fun_t f) {
    }
    for(uint32_t i = 0; i < f->locals.size; ++i) {
       buzzc_sym_t s = f->locals.data[i];
+      if(s->kind == 2) continue;
       struct buzzc_dbglocal_s dl = {
          .name = buzzc_strndup(g->c, s->name, s->len), .slot = s->slot,
          /* Parameters exist from the start; variables of the body until the end */
@@ -503,12 +751,19 @@ static void buzzc_number_strings(buzzc_t c, buzzc_node_t n) {
          if(!n->sym) buzzc_string_id(c, n->str, n->len);
          buzzc_number_strings(c, n->a);
          break;
+      case BUZZC_N_DESTRUCT:
+         buzzc_number_strings(c, n->a);
+         for(uint32_t i = 0; i < n->nlist; ++i)
+            if(!n->list[i]->sym || n->op == BUZZC_TOK_LBRACE)
+               buzzc_string_id(c, n->list[i]->str, n->list[i]->len);
+         break;
       case BUZZC_N_FUNDEF:
-         buzzc_string_id(c, n->str, n->len);
+         if(!n->sym) buzzc_string_id(c, n->str, n->len);
          buzzc_number_strings(c, n->a);
          break;
       case BUZZC_N_CALL:
       case BUZZC_N_TABLE:
+      case BUZZC_N_ARRAY:
       case BUZZC_N_BLOCK:
       case BUZZC_N_INCLUDE:
          buzzc_number_strings(c, n->a);
@@ -516,7 +771,9 @@ static void buzzc_number_strings(buzzc_t c, buzzc_node_t n) {
             buzzc_number_strings(c, n->list[i]);
          break;
       case BUZZC_N_FUNCTION:
-         /* The parameters are names of local variables: no strings */
+         /* The parameters are names of local variables: only their default values have strings */
+         for(uint32_t i = 0; i < n->nlist; ++i)
+            buzzc_number_strings(c, n->list[i]->a);
          buzzc_number_strings(c, n->a);
          break;
       default:

@@ -7,8 +7,17 @@ A test is a .bzz file that says in comments how to run it and what to expect:
   #@ count                     ignore who printed what: compare "<count>x <line>",
                                sorted
   #@ compile-error             the script must not compile; the expected output
-                               is what the compiler says, without the lines of
-                               the script it quotes under each message
+                               is the errors of the compiler, without the lines
+                               of the script it quotes under each message
+  #@ compile-only              the script must compile; the expected output is
+                               the warnings and notes of the compiler; it does
+                               not run
+  #@ warnings                  the expected output starts with the warnings and
+                               notes of the compiler (and, with compile-error,
+                               they are compared too). Without it, a warning
+                               fails the test
+  #@ bzzc OPTIONS              more options for bzzc, such as --std=1; with
+                               --robot, the default robot is not given
   #@ timeout 60                seconds before giving up (default 20); sanitizer
                                builds get 10 times as much
   #@ xfail M3 reason           a known bug: the test must fail until milestone M3
@@ -22,7 +31,9 @@ Names of directories are removed from the output, and so is the robot id when
 there is only one robot.
 
 With --bzzparse and --bzzasm, the script is also compiled with them, and the
-files they produce must be the same as those of bzzc.
+files they produce must be the same as those of bzzc. Not with #@ bzzc.
+
+With --robot, scripts are compiled with that robot description (bzzsim.bzi).
 """
 
 import argparse
@@ -37,6 +48,7 @@ import tempfile
 
 def parse(path):
     test = {"sim": ["-n", "1", "-s", "0"], "count": False, "compile_error": False,
+            "compile_only": False, "warnings": False, "bzzc": [],
             "timeout": 20.0, "xfail": None, "expected": []}
     marks = {}
     with open(path) as f:
@@ -51,6 +63,12 @@ def parse(path):
                     test["count"] = True
                 elif word == "compile-error":
                     test["compile_error"] = True
+                elif word == "compile-only":
+                    test["compile_only"] = True
+                elif word == "warnings":
+                    test["warnings"] = True
+                elif word == "bzzc":
+                    test["bzzc"] += shlex.split(rest)
                 elif word == "timeout":
                     test["timeout"] = float(rest)
                 elif word in ("xfail", "xfail-sanitized", "xfail-release"):
@@ -93,6 +111,14 @@ def matches(expected, actual):
     return True
 
 
+DIAG = re.compile(r"^(\S+:\d+:\d+|\S+|bzzc): (error|warning|note): ")
+
+
+def diags(lines, kinds):
+    """The lines of compiler messages of the given kinds."""
+    return [line for line in lines if (m := DIAG.match(line)) and m.group(2) in kinds]
+
+
 def execute(args, test):
     """Returns (problem or None, output lines)."""
     env = dict(os.environ)
@@ -100,22 +126,34 @@ def execute(args, test):
     env["BUZZ_INCLUDE_PATH"] = ":".join([here, os.path.join(here, "lib")] + args.include)
     env.setdefault("ASAN_OPTIONS", "detect_leaks=0")
     env["UBSAN_OPTIONS"] = "halt_on_error=1:" + env.get("UBSAN_OPTIONS", "")
+    options = list(test["bzzc"])
+    if args.robot and "--robot" not in options:
+        options += ["--robot", args.robot]
     with tempfile.TemporaryDirectory(prefix="buzztest") as tmp:
         base = os.path.join(tmp, "t")
-        status, out = run([args.bzzc, "-b", base + ".bo", "-d", base + ".bdb", args.script],
+        status, out = run([args.bzzc] + options +
+                          ["-b", base + ".bo", "-d", base + ".bdb", args.script],
                           env, test["timeout"])
         out = clean(out, False)
         if status == "timeout" or status < 0 or "Sanitizer" in "".join(out):
             return f"compiler crashed or hung ({status})", out
         if status != 0:
             if test["compile_error"]:
-                out = [line for line in out if re.match(r"^(\S+:\d+:\d+|bzzc): ", line)]
+                out = diags(out, ("error", "warning", "note") if test["warnings"] else ("error",))
                 ok = matches(test["expected"], out) if test["expected"] else True
                 return None if ok else "wrong compiler message", out
             return "does not compile", out
         if test["compile_error"]:
             return "compiles, but it should not", []
-        if args.bzzparse and args.bzzasm:
+        warnings = diags(out, ("warning", "note"))
+        if test["compile_only"]:
+            if "--check" in options and os.path.exists(base + ".bo"):
+                return "bzzc --check wrote a file", warnings
+            ok = matches(test["expected"], warnings)
+            return None if ok else "wrong compiler messages", warnings
+        if warnings and not test["warnings"]:
+            return "unexpected compiler warnings (add '#@ warnings' if they are expected)", warnings
+        if args.bzzparse and args.bzzasm and not test["bzzc"]:
             alt = os.path.join(tmp, "alt")
             for cmd in ([args.bzzparse, args.script, alt + ".basm"],
                         [args.bzzasm, alt + ".basm", alt + ".bo", alt + ".bdb"]):
@@ -134,6 +172,8 @@ def execute(args, test):
         return f"still running after {test['timeout']:.0f} s", lines
     if status < 0 or "runtime error:" in out or "AddressSanitizer" in out:
         return f"crashed ({status})", lines
+    if test["warnings"]:
+        lines = warnings + lines
     if test["count"]:
         tally = {}
         for line in lines:
@@ -154,6 +194,7 @@ def main():
     p.add_argument("--bzzasm")
     p.add_argument("--bzzsim", required=True)
     p.add_argument("-I", "--include", action="append", default=[])
+    p.add_argument("--robot", help="robot description for bzzc")
     p.add_argument("--sanitized", action="store_true",
                    help="the tools were built with sanitizers")
     p.add_argument("-v", "--verbose", action="store_true",

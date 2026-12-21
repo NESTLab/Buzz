@@ -1,3 +1,7 @@
+var s1
+var o1
+var s2
+var o2
 function members() {
   log("fb ", id, ": MEMBER of ", swarm.id())
 }

@@ -1,0 +1,3 @@
+# What every test robot provides
+function log(values...)
+var pose

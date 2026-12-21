@@ -15,7 +15,6 @@ if(x == ) {
 }
 s = t.5
 #> compile_syntax_errors.bzz:4:1: error: expected ')' to close the parenthesis, found 't'
-#> compile_syntax_errors.bzz:4:13: error: expected '.key = value' in the table, found '}'
 #> compile_syntax_errors.bzz:5:5: error: expected a function call or an assignment, found 'bar'
 #> compile_syntax_errors.bzz:6:7: error: this does nothing: expected a function call or an assignment
 #> compile_syntax_errors.bzz:7:11: error: comparisons can't be chained: write 'a < b and b < c'

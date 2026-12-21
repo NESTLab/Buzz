@@ -1,0 +1,9 @@
+#@ compile-only
+#@ bzzc --check
+#
+# bzzc --check reports the messages and writes no file
+#
+function f() {
+  var unused = 1
+}
+#> compile_check.bzz:7:7: warning: 'unused' is never used

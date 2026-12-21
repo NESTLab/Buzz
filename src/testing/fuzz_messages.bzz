@@ -1,4 +1,5 @@
 # Produces one message of each kind for fuzz_messages.c
+var last
 s = stigmergy.create(1)
 a = swarm.create(1)
 b = swarm.create(2)

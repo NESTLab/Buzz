@@ -3,6 +3,9 @@
 #@ sim -n 49 -s 220 -l 0.3 -k 3@60
 #@ count
 include "crowd.bzz"
+var robots
+var ready
+var start
 function init() {
   leader_init()
   robots = crowd_new("robots")

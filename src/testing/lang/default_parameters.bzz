@@ -1,0 +1,38 @@
+# Default parameters apply when the argument is missing or nil
+function scale(x, gain = 2, offset = 0) {
+  return x * gain + offset
+}
+log(scale(3), " ", scale(3, 10), " ", scale(3, 10, 1), " ", scale(3, nil, 1))
+# A default can use the parameters before it
+function box(w, h = w) { return w * h }
+log(box(4), " ", box(4, 5))
+# The default is computed at each call
+n = 0
+function next() { n += 1 return n }
+function id_or_next(v = next()) { return v }
+log(id_or_next(), " ", id_or_next(), " ", id_or_next(9), " ", n)
+# Lambdas and methods
+greet = function(name = "robot") { return string.concat("hello ", name) }
+log(greet(), " ", greet("drone"))
+t = { .base = 100, .add = function(v = 1) { return self.base + v } }
+log(t.add(), " ", t.add(5))
+# Defaults with local variables in the body
+function sum(a, b = 10) {
+  var c = a + b
+  var d = c * 2
+  return d
+}
+log(sum(1), " ", sum(1, 2))
+# Inside another function, and in a closure that sees its parent
+function outer(k = 3) {
+  var inner = function(m = k) { return m + 1 }
+  return inner() + inner(10)
+}
+log(outer(), " ", outer(5))
+#> 6 30 31 7
+#> 16 20
+#> 1 2 9 2
+#> hello robot hello drone
+#> 101 105
+#> 22 6
+#> 15 17

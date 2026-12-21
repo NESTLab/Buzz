@@ -7,7 +7,9 @@ same VM, and compares what they print.
 The old compiler is rebuilt from the sources of --commit (git show), linked to
 the libbuzz of BUILD_DIR. Without scripts, all the scripts of the repository
 are compared. A difference is fine only if expected.txt lists the script, with
-the entry of section 4.1 of the rewrite plan that explains it.
+the entry of section 4.1 of the rewrite plan that explains it. A script that only
+the new compiler compiles uses the additions of section 4.2, which were syntax
+errors: it is not a difference.
 
 Positions in runtime errors are compared apart: the old compiler often pointed
 to the next token, so they are expected to differ. They are listed with -v.
@@ -61,6 +63,14 @@ def sim_options(script):
         if line.startswith("#@ sim"):
             return shlex.split(line[6:])
     return ["-n", "3", "-s", "5"]
+
+
+def bzzc_options(script):
+    """The bzzc options of a test (#@ bzzc), such as --std=1."""
+    for line in open(script, errors="replace"):
+        if line.startswith("#@ bzzc"):
+            return shlex.split(line[7:])
+    return []
 
 
 def run(cmd, env, timeout=60):
@@ -133,6 +143,12 @@ def main():
         old_bzzparse = build_old_compiler(args.commit, build, tmp)
         for script in sorted(scripts):
             rel = os.path.relpath(script, SRC)
+            options = bzzc_options(script)
+            if "--migrate" in options:
+                # It only lists messages, and makes no bytecode
+                if args.verbose:
+                    print(f"{rel}: skipped (--migrate)")
+                continue
             here = os.path.dirname(script)
             env = dict(os.environ)
             env["BUZZ_INCLUDE_PATH"] = ":".join(
@@ -142,11 +158,15 @@ def main():
             r_old = compile_and_run(script, [[old_bzzparse, script, old + ".basm"],
                                              [bzzasm, old + ".basm", old + ".bo", old + ".bdb"]],
                                     bzzsim, env, old)
-            r_new = compile_and_run(script, [[bzzc, "-b", new + ".bo", "-d", new + ".bdb", script]],
+            r_new = compile_and_run(script, [[bzzc] + options +
+                                             ["-b", new + ".bo", "-d", new + ".bdb", script]],
                                     bzzsim, env, new)
             same = r_old[:2] == r_new[:2]
             why = expected.get(rel)
-            if same and why:
+            if r_old[0] == "compile error" and r_new[0] == "ok" and not why:
+                if args.verbose:
+                    print(f"{rel}: uses syntax added by section 4.2")
+            elif same and why:
                 print(f"{rel}: listed in expected.txt, but there is no difference")
                 unexpected += 1
             elif not same and why:

@@ -1,0 +1,36 @@
+# var {x, y} = t takes keys by name, var [q, r] = t by position
+function f(t) {
+  var {x, y} = t
+  var [first, second] = [x + y, x - y]
+  return first * second
+}
+log(f({ .x = 5, .y = 3 }))
+# Missing keys give nil
+function g() {
+  var {a, missing} = { .a = 1 }
+  return missing == nil ? a : -1
+}
+log(g())
+# The value is computed once
+calls = 0
+function make() {
+  calls += 1
+  return { .p = 7, .q = 8 }
+}
+function h() {
+  var {p, q} = make()
+  return p + q
+}
+log(h(), " ", calls)
+# At the top level of the script, the names are global
+var {p, q} = make()
+var [one, two, three] = [1, 2, 3]
+log(p, " ", q, " ", one + two + three, " ", calls)
+pos = { .x = 1.5, .y = -2 }
+var {x, y} = pos
+log(x, " ", y)
+#> 16
+#> 1
+#> 15 1
+#> 7 8 6 2
+#> 1.500000 -2

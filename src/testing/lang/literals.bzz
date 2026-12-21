@@ -1,0 +1,37 @@
+# Array literals, table literals, numbers and string escapes
+a = [10, 20, 30]
+log(size(a), " ", a[0], " ", a[1], " ", a[2])
+e = []
+log(size(e))
+nested = [[1, 2], [3, 4],]
+log(nested[1][0])
+# A nil element leaves its key out
+mixed = ["one", 2.5, { .x = 1 }, nil]
+log(size(mixed), " ", mixed[2].x)
+# Trailing commas and computed keys
+k = "key"
+t = {
+  .a = 1,
+  [k] = 2,
+  [1 + 1] = "two",
+  ["with space"] = 3,
+}
+log(t.a, " ", t.key, " ", t[2], " ", t["with space"])
+f = function(x) { return { [x] = x * 2 } }
+log(f(5)[5])
+# Numbers
+log(0xFF, " ", 0x10 + 1, " ", 0XAb)
+log(1e3, " ", 2.5e-1, " ", 1E+2)
+log(-2147483648, " ", 2147483647, " ", 0xFFFFFFFF)
+# \xNN in strings
+log("\x41\x42C", " ", string.length("\x7e"))
+#> 3 10 20 30
+#> 0
+#> 3
+#> 3 1
+#> 1 2 two 3
+#> 10
+#> 255 17 171
+#> 1000.000000 0.250000 100.000000
+#> -2147483648 2147483647 -1
+#> ABC 1

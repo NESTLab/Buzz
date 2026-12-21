@@ -1,0 +1,8 @@
+# An included file looks for its own includes next to itself first,
+# then in the include path
+include "include/rel_a.bzz"
+include "rel_shadow.bzz"
+#> rel_b, next to rel_a
+#> rel_shadow next to rel_a
+#> rel_a
+#> rel_shadow in the include path

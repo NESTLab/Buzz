@@ -1,0 +1,72 @@
+# break and continue in while and for loops, with blocks that have locals
+function f() {
+  var out = ""
+  var i = 0
+  while(true) {
+    i += 1
+    var sq = i * i
+    if(i % 2 == 0) {
+      var _skip = 1
+      continue
+    }
+    if(sq > 50) {
+      var _stop = sq
+      break
+    }
+    out = string.concat(out, string.tostring(sq), " ")
+  }
+  return out
+}
+log(f())
+# for(var ...): the counter belongs to the loop
+function g() {
+  var total = 0
+  for(var i = 0, i < 10, i += 1) {
+    if(i == 3) continue
+    if(i == 6) break
+    total += i
+  }
+  var i = 100
+  return total + i
+}
+log(g())
+# Nested loops: break leaves the inner one only
+function h() {
+  var n = 0
+  for(var a = 0, a < 3, a += 1) {
+    for(var b = 0, b < 3, b += 1) {
+      if(b > a) break
+      n += 1
+    }
+  }
+  return n
+}
+log(h())
+# continue in a for loop still runs the step
+function k() {
+  var seen = 0
+  for(var j = 0, j < 5, j += 1) {
+    var x = j
+    if(x < 4) continue
+    seen = x
+  }
+  return seen
+}
+log(k())
+# At the top level of the script
+n = 0
+while(n < 100) {
+  n += 1
+  if(n == 7) break
+}
+log(n)
+for(m = 0, m < 5, m += 1) {
+  if(m < 4) continue
+  log("m = ", m)
+}
+#> 1 9 25 49 
+#> 112
+#> 6
+#> 4
+#> 7
+#> m = 4

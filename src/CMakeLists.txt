@@ -81,6 +81,7 @@ add_subdirectory(buzz)
 add_subdirectory(testing)
 add_subdirectory(utility)
 add_subdirectory(include)
+add_subdirectory(robots)
 
 #
 # Install headers

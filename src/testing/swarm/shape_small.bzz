@@ -3,6 +3,7 @@
 #@ count
 #@ timeout 120
 include "shape.bzz"
+var s
 function init() {
   s = shape_new(shape_points({ .0 = "###",
                                .1 = "#..",

@@ -1,0 +1,29 @@
+# --migrate lists what means something else in Buzz 2
+#@ compile-only
+#@ bzzc --migrate
+true = 1
+x = -2^2
+y = not x and 1
+z = x or y and 1
+function f() { return
+  1 }
+w = x and f()
+function g() {
+  var n = 0
+  n = 1
+  var h = function() { return n }
+  var k = function(n) { return n }
+  return h() + k(1)
+}
+log(x, y, z, w, g())
+include "include/common.bzz"
+include "include/common.bzz"
+#> compile_migrate.bzz:4:1: warning: 'true' is a variable in Buzz 1 (nil unless it is assigned), and 1 in Buzz 2
+#> compile_migrate.bzz:5:5: warning: Buzz 1 reads '-x^y' as '(-x)^y', Buzz 2 as '-(x^y)'
+#> compile_migrate.bzz:6:5: warning: Buzz 1 applies this 'not' to the whole condition that follows; Buzz 2 only to its operand: write 'not (...)' to keep the old meaning
+#> compile_migrate.bzz:7:7: warning: Buzz 1 reads 'a or b and c' as '(a or b) and c', Buzz 2 as 'a or (b and c)'
+#> compile_migrate.bzz:8:16: warning: Buzz 1 returns the value on the next line; Buzz 2 returns nothing here
+#> compile_migrate.bzz:10:7: warning: Buzz 1 always computes the right side of 'and', Buzz 2 not when the left side decides: the call on the right may not happen
+#> compile_migrate.bzz:12:7: warning: 'n' is used by a function created inside this one, and it is assigned after its declaration: Buzz 1 gives that function a copy, Buzz 2 will share the variable
+#> compile_migrate.bzz:15:20: warning: Buzz 1 uses the variable 'n' of the enclosing function instead of this parameter
+#> compile_migrate.bzz:20:1: warning: Buzz 1 runs 'include/common.bzz' again here; Buzz 2 includes a file only once

@@ -1,0 +1,4 @@
+# A test robot with wheels
+include "lib/robot_common.bzi"
+function set_wheels(left, right)
+function leds.set(color, which = nil)

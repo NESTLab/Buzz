@@ -73,6 +73,8 @@ struct buzzc_file_s {
    char* path;  /**< Absolute path, or the name of a script compiled from memory */
    char* text;  /**< Contents, ending with '\0' */
    size_t len;  /**< Length of the contents, without the '\0' */
+   uint8_t strict;  /**< 1 if the file starts with 'strict' */
+   uint8_t robot;   /**< 1 for a robot description (.bzi) */
 };
 
 /****************************************/
@@ -88,7 +90,7 @@ typedef enum {
    BUZZC_TOK_INT,
    BUZZC_TOK_FLOAT,
    BUZZC_TOK_STRING,
-   /** Reserved words, from BUZZC_TOK_VAR to BUZZC_TOK_INCLUDE */
+   /** Reserved words, from BUZZC_TOK_VAR to BUZZC_TOK_IMPORT */
    BUZZC_TOK_VAR,
    BUZZC_TOK_NIL,
    BUZZC_TOK_IF,
@@ -101,6 +103,12 @@ typedef enum {
    BUZZC_TOK_OR,
    BUZZC_TOK_NOT,
    BUZZC_TOK_INCLUDE,
+   /** Reserved since Buzz 2 (D3, D13): names with --std=1 */
+   BUZZC_TOK_TRUE,
+   BUZZC_TOK_FALSE,
+   BUZZC_TOK_BREAK,
+   BUZZC_TOK_CONTINUE,
+   BUZZC_TOK_IMPORT,
    /** Punctuation */
    BUZZC_TOK_LPAREN,
    BUZZC_TOK_RPAREN,
@@ -112,6 +120,14 @@ typedef enum {
    BUZZC_TOK_SEMICOLON,
    BUZZC_TOK_DOT,
    BUZZC_TOK_ASSIGN,
+   BUZZC_TOK_ADD_ASSIGN,
+   BUZZC_TOK_SUB_ASSIGN,
+   BUZZC_TOK_MUL_ASSIGN,
+   BUZZC_TOK_DIV_ASSIGN,
+   BUZZC_TOK_MOD_ASSIGN,
+   BUZZC_TOK_QUESTION,
+   BUZZC_TOK_COLON,
+   BUZZC_TOK_ELLIPSIS,
    /** Operators */
    BUZZC_TOK_PLUS,
    BUZZC_TOK_MINUS,
@@ -130,13 +146,17 @@ typedef enum {
    BUZZC_TOK_LTE,
    BUZZC_TOK_GT,
    BUZZC_TOK_GTE,
+   BUZZC_TOK_QQ,
    BUZZC_TOK_COUNT
 } buzzc_tok_e;
 
 /** How each token type is called in messages */
 extern const char* buzzc_tok_desc[BUZZC_TOK_COUNT];
 
-#define buzzc_tok_isreserved(T) ((T) >= BUZZC_TOK_VAR && (T) <= BUZZC_TOK_INCLUDE)
+#define buzzc_tok_isreserved(T) ((T) >= BUZZC_TOK_VAR && (T) <= BUZZC_TOK_IMPORT)
+
+/** 1 for '+=' and the other compound assignments */
+#define buzzc_tok_iscompound(T) ((T) >= BUZZC_TOK_ADD_ASSIGN && (T) <= BUZZC_TOK_MOD_ASSIGN)
 
 struct buzzc_token_s {
    buzzc_tok_e type;
@@ -160,27 +180,33 @@ typedef BUZZC_VEC(buzzc_token_t) buzzc_tokens_t;
 typedef enum {
    /** Expressions */
    BUZZC_N_NIL = 0,  /**<                                                  */
-   BUZZC_N_INT,      /**< str: digits                                      */
-   BUZZC_N_FLOAT,    /**< str: digits with a point                         */
+   BUZZC_N_INT,      /**< str: digits; op: BUZZC_TOK_TRUE or _FALSE for those words */
+   BUZZC_N_FLOAT,    /**< str: digits with a point or an exponent          */
    BUZZC_N_STRING,   /**< str: value                                       */
-   BUZZC_N_NAME,     /**< str: name                                        */
+   BUZZC_N_NAME,     /**< str: name; a: default value, for a parameter     */
    BUZZC_N_UNARY,    /**< op, a: operand                                   */
    BUZZC_N_BINARY,   /**< op, a, b: operands                               */
    BUZZC_N_AND,      /**< a, b: operands                                   */
    BUZZC_N_OR,       /**< a, b: operands                                   */
+   BUZZC_N_COND,     /**< a ? b : c                                        */
+   BUZZC_N_COALESCE, /**< a ?? b                                           */
    BUZZC_N_MEMBER,   /**< a: table, str: key; pos is that of the key       */
    BUZZC_N_INDEX,    /**< a: table, b: key; pos is that of [               */
    BUZZC_N_CALL,     /**< a: function, list: arguments; pos is that of a   */
    BUZZC_N_TABLE,    /**< list: key, value, key, value...                  */
+   BUZZC_N_ARRAY,    /**< list: values, for the keys 0, 1, 2...            */
    BUZZC_N_FUNCTION, /**< list: parameters (names), a: body, str: name     */
    /** Statements */
    BUZZC_N_VAR,      /**< str: name, a: value or NULL                      */
+   BUZZC_N_DESTRUCT, /**< op: '{' or '[', list: names, a: value            */
    BUZZC_N_FUNDEF,   /**< str: name, a: function                           */
    BUZZC_N_IF,       /**< a: condition, b: then, c: else or NULL           */
    BUZZC_N_WHILE,    /**< a: condition, b: body                            */
-   BUZZC_N_FOR,      /**< a: start, b: condition, c: next, d: body         */
+   BUZZC_N_FOR,      /**< a: start (may be a var), b: condition, c: next, d: body */
+   BUZZC_N_BREAK,    /**< count: local variables to remove                 */
+   BUZZC_N_CONTINUE, /**< count: local variables to remove                 */
    BUZZC_N_RETURN,   /**< a: value or NULL                                 */
-   BUZZC_N_ASSIGN,   /**< a: target, b: value; pos is that of =            */
+   BUZZC_N_ASSIGN,   /**< a: target, b: value, op: 0 or the operator of += and the like; pos is that of = */
    BUZZC_N_CALLSTAT, /**< a: call, whose value is dropped                  */
    BUZZC_N_BLOCK,    /**< list: statements; endpos: closing brace          */
    BUZZC_N_INCLUDE   /**< list: statements of the file, str: file name     */
@@ -206,10 +232,16 @@ struct buzzc_node_s {
    uint32_t nlist;
    const char* str;
    uint32_t len;
+   /** 1 if the expression was written in parentheses */
+   uint8_t paren;
    /** Set by the resolver */
    struct buzzc_sym_s* sym;     /**< Names and declarations: the local variable, NULL for a global */
    struct buzzc_fun_s* fun;     /**< Functions */
-   struct buzzc_scope_s* scope; /**< Blocks */
+   struct buzzc_scope_s* scope; /**< Blocks, and for(var ...) in a function */
+   uint32_t count;              /**< break, continue: local variables to remove */
+   /** Assignments: where the table and the key are kept while they are used twice */
+   struct buzzc_sym_s* tmp[2];  /**< Local slots, in a function */
+   uint32_t ntmp;               /**< Temporaries in use: locals, or hidden globals outside functions */
 };
 typedef struct buzzc_node_s* buzzc_node_t;
 
@@ -232,6 +264,12 @@ struct buzzc_sym_s {
    uint8_t assigned;
    /** 1 if a nested function uses it */
    uint8_t captured;
+   /** 1 if its value is read somewhere */
+   uint8_t read;
+   /** 1 for a parameter, 2 for a temporary that the script can't name */
+   uint8_t kind;
+   /** 1 while its initial value is being computed */
+   uint8_t initializing;
    buzzc_pos_t pos;
    /** Code generation: label where it comes into existence, and where it stops */
    uint32_t lab_from;
@@ -333,6 +371,14 @@ struct buzzc_s {
    BUZZC_VEC(char*) incdirs;
    int use_env;
    BUZZC_VEC(char*) prestrings;
+   /** Language version: 1 for Buzz 1 (fewer reserved words), 2 by default */
+   int std;
+   /** 1 to list what changes meaning from Buzz 1 to Buzz 2 */
+   int migrate;
+   /** 1 to report warnings (default) */
+   int warnings;
+   /** Robot descriptions, as given */
+   BUZZC_VEC(char*) robotfiles;
    /*
     * State of the current compilation
     */
@@ -347,6 +393,11 @@ struct buzzc_s {
    uint32_t nerrors;
    /** Set when parsing must stop: too many errors, or a script nested too deeply */
    int stop;
+   /** Robot descriptions and the names they provide (buzzc_check.c) */
+   struct buzzc_robots_s* robots;
+   /** First file of what is being parsed: the script, or one robot description.
+       A file is included once in each. */
+   uint32_t unit;
    /** Hash table of strings (open addressing) and list by id */
    struct buzzc_strent_s* strtab;
    uint32_t strtab_cap;
@@ -387,6 +438,13 @@ extern void buzzc_diag(buzzc_t c, buzzc_severity_e sev, buzzc_pos_t pos, const c
 #endif
    ;
 #define buzzc_error(C, POS, ...) buzzc_diag((C), BUZZC_ERROR, (POS), __VA_ARGS__)
+#define buzzc_warning(C, POS, ...)                                     \
+   do { if((C)->warnings) buzzc_diag((C), BUZZC_WARNING, (POS), __VA_ARGS__); } while(0)
+#define buzzc_note(C, POS, ...)                                        \
+   do { if((C)->warnings) buzzc_diag((C), BUZZC_NOTE, (POS), __VA_ARGS__); } while(0)
+/** A change of meaning from Buzz 1 to Buzz 2, reported with --migrate */
+#define buzzc_migrate(C, POS, ...)                                     \
+   do { if((C)->migrate) buzzc_diag((C), BUZZC_WARNING, (POS), __VA_ARGS__); } while(0)
 
 /**
  * Files.
@@ -400,6 +458,44 @@ extern uint32_t buzzc_file_add(buzzc_t c, const char* name, const char* text, si
  */
 extern uint32_t buzzc_string_id(buzzc_t c, const char* str, uint32_t len);
 
+/**
+ * Value of an integer literal, decimal or 0x hexadecimal; UINT64_MAX if it is larger.
+ */
+extern uint64_t buzzc_int_literal(const char* s, uint32_t len);
+
+/**
+ * Value of a number literal, as a 32-bit float; infinite if it is too large.
+ */
+extern float buzzc_float_literal(const char* s, uint32_t len);
+
+/**
+ * 1 if an expression can be computed twice with the same result and no side effect: names,
+ * constants, and keys of such tables.
+ */
+extern int buzzc_is_pure(buzzc_node_t n);
+
+/*
+ * Global names and robot descriptions (buzzc_check.c).
+ */
+
+/** Loads the built-in names and the robot descriptions given with buzzc_add_robot() */
+extern void buzzc_robots_load(buzzc_t c);
+
+/**
+ * Records an assignment to a global name. 'n' is a name, a var or a function definition;
+ * 'fn' is the function of a definition with 'function name()', NULL otherwise.
+ */
+extern void buzzc_global_assign(buzzc_t c, buzzc_node_t n, int in_function, buzzc_node_t fn);
+
+/** Records that a global name is read; 'guarded' is 1 if a test against nil protects it */
+extern void buzzc_global_read(buzzc_t c, buzzc_node_t n, int guarded);
+
+/** Records a call, to check its number of arguments */
+extern void buzzc_global_call(buzzc_t c, buzzc_node_t call);
+
+/** After resolution: the warnings about global names and numbers of arguments */
+extern void buzzc_check_globals(buzzc_t c);
+
 /*
  * The parts of the compiler. Each returns 1 on success, 0 if it reported errors.
  */
@@ -409,6 +505,12 @@ extern int buzzc_lex(buzzc_t c, uint32_t file, buzzc_tokens_t* toks);
 
 /** Parses a file into a block of statements. Never returns NULL. */
 extern buzzc_node_t buzzc_parse(buzzc_t c, uint32_t file);
+
+/**
+ * Parses a robot description into a block of 'var' and 'function' statements, whose functions
+ * have no body. Never returns NULL.
+ */
+extern buzzc_node_t buzzc_parse_robot(buzzc_t c, uint32_t file);
 
 /** Finds what each name refers to, and checks the rules that need scopes */
 extern int buzzc_resolve(buzzc_t c, buzzc_node_t script);

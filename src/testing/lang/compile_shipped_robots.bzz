@@ -1,0 +1,14 @@
+# The robot descriptions that Buzz installs
+#@ compile-only
+#@ bzzc --robot robots/footbot --robot robots/eyebot --robot robots/spiri --robot robots/rosbuzz
+log(id)
+if(set_wheels) set_wheels(1, 2)
+if(takeoff != nil) takeoff()
+if(goto) goto(1, 2)
+if(goto_abs) goto_abs(1, 2, 3, 0)
+debug.print("x")
+if(pose) log(pose.position.x)
+set_led(0, 255, 0, 0)
+if(gotop) gotop(1)
+#> compile_shipped_robots.bzz:11:1: warning: 'set_led' exists only on footbot and eyebot: test 'if(set_led != nil)' before using it
+#> compile_shipped_robots.bzz:12:11: warning: gotop() takes 2 arguments on footbot, eyebot and spiri, but this call gives 1

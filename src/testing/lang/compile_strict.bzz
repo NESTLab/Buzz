@@ -1,0 +1,10 @@
+strict
+# 'strict' at the top of a file: a global that only functions assign is an error
+#@ compile-error
+#@ warnings
+function init() {
+  speed = 1
+  var unused = 2
+}
+#> compile_strict.bzz:6:3: error: 'speed' is not declared: write 'var speed' here for a local variable, or outside functions for a global one
+#> compile_strict.bzz:7:7: warning: 'unused' is never used

@@ -1,0 +1,11 @@
+# The libraries that Buzz installs compile without warnings
+include "include/arrows.bzz"
+include "include/kalman.bzz"
+include "include/matrix.bzz"
+include "include/neighbors.bzz"
+include "include/queue.bzz"
+include "include/string.bzz"
+include "include/table.bzz"
+include "include/vec2.bzz"
+log("ok")
+#> ok

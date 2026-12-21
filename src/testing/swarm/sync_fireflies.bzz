@@ -2,6 +2,8 @@
 #@ sim -n 49 -s 2000 -l 0.2
 #@ count
 #@ timeout 60
+var phase
+var last
 PERIOD = 50
 function init() {
   phase = math.rng.uniform(PERIOD)

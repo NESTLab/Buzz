@@ -3,3 +3,8 @@
  */
 #define BUZZ_VERSION "@CPACK_PACKAGE_VERSION@"
 #define BUZZ_RELEASE "@CPACK_PACKAGE_RELEASE@"
+
+/*
+ * Where the robot descriptions (.bzi) are installed
+ */
+#define BUZZ_ROBOT_DIR "@CMAKE_INSTALL_PREFIX@/share/buzz/robots"

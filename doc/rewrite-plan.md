@@ -2,7 +2,8 @@
 
 Status: decisions D1-D14 and D18-D26 accepted as written, D15-D17 in principle (2026-12-12 and 13). Open points: 10.5,
 11.5, 12.6, 13.6.
-M0 is done. M1 is done and pushed to `buzz2` (2026-12-20): it waits for your review.
+M0 is done. M1 is done and pushed to `buzz2` (2026-12-20): it waits for your review. M2 is done on `buzz2`
+(2026-12-20), not committed yet: it waits for your review.
 Base: `claude/eager-fermat` (6f2f38e), tagged `buzz-classic`. Working branch: `buzz2`.
 
 ## 1. Goals and rules
@@ -195,7 +196,8 @@ keys no longer count in `size()`.
 
 The other compiler bugs of M1 also change what some scripts do: a `var` in a block of the global code is global (it
 crashed the VM); `return` outside a function is an error (it crashed the VM); `1.2.3` is an error (it was read as `1.2`);
-a name that starts with `include` is a name; string escapes work; an empty script runs.
+a name that starts with `include` is a name; string escapes work; an empty script runs; a function created in a block
+of the global code reads its first parameter (it read `self`).
 
 ### 4.2 Additions (all are syntax or type errors today, except where D1-D3 apply)
 
@@ -380,12 +382,74 @@ Notes from M1:
 
 ### M2. Language, part 1: compile-time features (about 1,200 lines)
 
-- [ ] The M2 rows of 4.2, D3, the warnings in 4.3, `--migrate` and `--std=1`. Reserve `import` (D13).
-- [ ] Robot descriptions (D24), with files for the ARGoS robots and ROSBuzz.
-- [ ] Update `syntax.md`, `api.md` and `buzz-mode.el`.
+- [x] The M2 rows of 4.2, D3, the warnings in 4.3, `--migrate` and `--std=1`. Reserve `import` (D13).
+- [x] Robot descriptions (D24), with files for the ARGoS robots and ROSBuzz.
+- [x] Update `syntax.md`, `api.md` and `buzz-mode.el`.
 
 None of these needs a new VM, so you can use them early.
 **Done when:** every feature has tests and documentation, and the shipped libraries compile without warnings.
+
+Notes from M2:
+
+- About 1,830 lines more in `libbuzzc` (now about 5,200 with `bzzc`). The new file `buzzc_check.c` holds the
+  checks that need the whole script: globals, unknown names, robots and numbers of arguments.
+- **VM change brought forward from M3, confirmed** (2026-12-20). Default parameters need to know whether an argument was given,
+  and today's VM does not say how many arguments a script function got. So `LLOAD` past the end of the local variables
+  now gives `nil`, and `LSTORE` past the end fills the gap with `nil`: a missing argument is `nil`, which is the M3
+  behavior (`lang/bug_missing_arguments` passes now). Inserting past the end of a `buzzdarray` recursed forever; fixed.
+  A function with a default parameter starts with `LLOAD n; LSTORE n` on its last parameter, then
+  `if(p == nil) p = default` for each defaulted one. On an older VM, a call that leaves out a defaulted argument stops
+  with an error; everything else in M2 runs on today's VM.
+- **Decisions I made, confirmed** (2026-12-20):
+  - `??` binds tighter than comparisons and looser than `+ -`, and groups to the right, as in Swift and Kotlin:
+    `t.n ?? 0 > 1` is `(t.n ?? 0) > 1`. `? :` is the loosest operator and groups to the right.
+  - A default applies when the argument is missing or `nil`, as with `??`. Defaults must be the last parameters.
+  - `--std=1` only gives back the five words (`true`, `false`, `break`, `continue`, `import`); the rest is Buzz 2.
+    `--migrate` reads the script as `--std=1` does, prints what changes meaning, and writes no file. It lists operator
+    precedence (`not`, `-x^y`, `a or b and c`), calls on the right of `and`/`or`, `return` with a value on the next line,
+    a file included twice, lambda parameters that hide parent names, captured variables assigned after their
+    declaration (D1), and the reserved words used as names.
+  - `strict` is not a reserved word: it counts only as the first word of a file, alone on its line.
+  - Messages are sorted by file and line, whatever pass found them.
+- **Compound assignment** on `t.k` and `t[k]` computes the table and the key once. Without a SWAP instruction this
+  needs temporaries: hidden local variables in functions, and the hidden globals `$1` and `$2` in the global code, which
+  has no local variables. A script can't name them, and they are set back to `nil` after the statement.
+- **Local named functions** behave like `var f = function() {}`: the function gets a copy of the variables before `f`
+  has its value, so it can't call itself until D1 (M3). The compiler warns; `lang/new_capture_by_reference` has the case.
+- **Robot descriptions:** the syntax of 13.3, plus `function a.b.c(...)` and `var a.b` for names in tables, defaults for
+  optional arguments, `rest...` (only in descriptions until M4), and `include`, looked up next to the description. A
+  robot is named after its file. The names of the VM are a description built into the compiler, with their numbers of
+  arguments. A test counts if it is `x`, `x != nil`, `not x`, `x == nil` (for `else`), or the left side of `and`, `or`
+  and `? :`. A name that only some robots have gets one warning, at its first unguarded use.
+- **Robot files** (`src/robots`, installed in `share/buzz/robots`): `footbot`, `eyebot` and `spiri` share
+  `argos/common.bzi`, all from the controller sources. `rosbuzz` comes from `MISTLab/ROSBuzz`, branch master
+  (`buzz_utility.cpp`, `buzzuav_closures.cpp`); its numbers of arguments are those of `buzzvm_lnum_assert`, or of the
+  arguments the function reads. The description says `BVMSTATE`, the right name (confirmed); ROSBuzz master misspells
+  it `BMVSTATE` where it sets it.
+  `buzz_make()` takes `ROBOTS footbot ...`. `bzzc --robot robots/footbot` also searches the include path.
+- **Warnings:** all of 4.3, plus calls with the wrong number of arguments, a captured variable that is still `nil`
+  (`var f = function() { f() }`), and `(` or `[` at the start of a line. `log` counts as built in, although the host
+  gives it (decided 2026-12-20): every host has it, and otherwise almost every script got the note about unknown names.
+- **Libraries:** `matrix.bzz`, `table.bzz` and `queue.bzz` no longer leak globals (`lang/bug_library_globals` passes),
+  and `arrows.bzz` no longer hides a parameter. The M4 item stays for the rest of the rewrite. The test scripts got the
+  `var` declarations the warnings asked for. `lang/shipped_libraries` checks that the libraries compile without
+  warnings.
+- **Tests:** 18 new language tests, one per feature or warning, plus C API tests for the new functions. `runtest.py`
+  has `#@ warnings`, `#@ compile-only` and `#@ bzzc OPTIONS`, and a test fails on a warning it does not expect.
+- **Comparison:** 150 scripts, no unexpected difference; three new expected ones (`bug_exponent`,
+  `bug_integer_overflow`, `testio`). The tool now counts a script that only the new compiler accepts as a 4.2
+  addition, not a difference, and passes the `#@ bzzc` options of a test.
+- **Fuzzing:** 4,500 damaged scripts, 1,500 of them with the sanitizers, with random `--std=1`, `--migrate`, `-w` and
+  robot descriptions, some of them damaged too: no crash or hang. `fuzz/scripts` does the same with fewer inputs.
+- `buzz-mode.el` was rewritten after M2 (2026-12-20, on your request). Fixed: highlighting failed (a face that doesn't
+  exist), indentation counted brackets in strings and comments and ignored bodies without braces, TAB moved the cursor,
+  single-quoted strings and comment commands did not work, part of a name such as `myVar` looked like a constant, and
+  the byte compiler gave about 30 warnings. Added: Flymake with `bzzc`, `C-c C-c` to compile, completion and Eldoc
+  from the built-in names and the robot descriptions (with their comments), Imenu, electric brackets, package headers.
+  `buzz-robots` and `buzz-include-path` go in `.dir-locals.el`. A lambda in a call is now indented one step, not two.
+  `src/testing/emacs` has 23 tests, run by `ctest` when Emacs is installed; CI installs it on Linux.
+  For it, `bzzc` got `--check` (messages only, no file) and `--builtins` (prints the built-in names as a
+  description), and `libbuzzc` got `buzzc_builtin_names()`.
 
 ### M3. VM core (about 6,700 lines; replaces about 3,700)
 

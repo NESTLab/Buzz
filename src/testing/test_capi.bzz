@@ -1,4 +1,8 @@
 # Script for test_capi.c
+var steps
+var destroyed
+var heard
+var from
 s = stigmergy.create(1)
 w = swarm.create(1)
 function init() { w.join() return 0 }

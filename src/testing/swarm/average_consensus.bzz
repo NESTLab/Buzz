@@ -3,6 +3,7 @@
 #@ sim -n 49 -s 400 -l 0.3
 #@ count
 include "average.bzz"
+var a
 function init() { a = average_new("a", 1.0 * id) }
 function step() { nbr_step() average_step(a) }
 function check() {

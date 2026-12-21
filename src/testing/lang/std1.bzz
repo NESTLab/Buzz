@@ -1,0 +1,7 @@
+# --std=1 compiles Buzz 1 scripts, where true, false, break, continue and import are names
+#@ bzzc --std=1
+true = 5
+break = "b"
+function continue(import) { return import + 1 }
+log(true, " ", break, " ", continue(1))
+#> 5 b 2

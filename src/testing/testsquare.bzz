@@ -2,6 +2,8 @@
 include "../include/vec2.bzz"
 
 # Lennard-Jones parameters
+var s1
+var s2
 TARGET_KIN     = 283.
 EPSILON_KIN    = 150.
 TARGET_NONKIN  = 200.

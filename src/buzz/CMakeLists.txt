@@ -54,6 +54,7 @@ add_library(buzzc SHARED
   buzzc_lex.c
   buzzc_parse.c
   buzzc_resolve.c
+  buzzc_check.c
   buzzc_gen.c)
 target_link_libraries(buzzc buzz buzzdbg)
 install(TARGETS buzzc LIBRARY DESTINATION lib)

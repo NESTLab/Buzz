@@ -99,12 +99,14 @@ table.cmp_number = function(a, b) {
 # PARAM cmp: The comparator
 #
 table.sort = function(t, cmp) {
+  # The two functions are in a table so that qsort can call itself
+  var s = {}
   #
   # Partition elements by pivot
   #
-  partition = function(l, h) {
+  s.partition = function(l, h) {
     # We use the last element as pivot 
-    pivot = t[h]
+    var pivot = t[h]
     # Used to mark the current element after the pivot
     var i = l
     # Move elements according to pivot
@@ -127,17 +129,17 @@ table.sort = function(t, cmp) {
   #
   # Quicksort
   #
-  qsort = function(l, h) {
+  s.qsort = function(l, h) {
     # There are still elements to partition
     if(l < h) {
       # Partitioning index
-      var p = partition(l, h)
+      var p = s.partition(l, h)
       # Sort elements before and after p
-      qsort(l, p-1)
-      qsort(p+1, h)
+      s.qsort(l, p-1)
+      s.qsort(p+1, h)
     }
   }
-  qsort(0, size(t)-1)
+  s.qsort(0, size(t)-1)
 }
 
 #

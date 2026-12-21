@@ -2,6 +2,8 @@
 #@ sim -n 49 -s 200 -l 0.3 -k 10@70 -k 20@70
 #@ count
 include "crowd.bzz"
+var robots
+var before
 function init() { leader_init() robots = crowd_new("robots") robots.mine = 1 }
 function step() {
   nbr_step()

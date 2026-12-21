@@ -1,0 +1,14 @@
+# Errors in numbers and string escapes
+#@ compile-error
+x = 0x
+y = 1e
+z = 12abc
+s = "\x00"
+u = "\xZZ"
+t = 1.5.2
+#> compile_number_errors.bzz:3:5: error: '0x' is not a number
+#> compile_number_errors.bzz:4:5: error: '1e' is not a number
+#> compile_number_errors.bzz:5:5: error: '12abc' is not a number
+#> compile_number_errors.bzz:6:6: error: a string can't contain a zero byte
+#> compile_number_errors.bzz:7:6: error: '\x' must be followed by two hexadecimal digits
+#> compile_number_errors.bzz:8:5: error: '1.5.2' is not a number

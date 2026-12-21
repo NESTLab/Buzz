@@ -1,5 +1,6 @@
 # Robots know who is in which swarm
 #@ sim -n 4 -s 15 -r 1000
+var odd
 even = swarm.create(1)
 function init() {
   even.select(id % 2 == 0)

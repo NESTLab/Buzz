@@ -87,7 +87,7 @@ queue.pop = function(q) {
         return nil
     } else {
         # Get a recursive copy of item before deleting reference
-        item = table.copy(q.data[q.front])
+        var item = table.copy(q.data[q.front])
         q.data[q.front] = nil
 
         # Update pointers
@@ -110,7 +110,8 @@ queue.print = function(q) {
     if (queue.empty(q)) {
         log("[]")
     } else {
-        queue_string = "["
+        var queue_string = "["
+        var i = 0
 
         for (i = q.front, i != q.rear, i = (i + 1) % q.capacity) {
             queue_string = string.concat(queue_string, string.tostring(q.data[i]), ", ")

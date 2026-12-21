@@ -1,0 +1,14 @@
+# Errors in the syntax added by Buzz 2
+#@ compile-error
+function f(a = 1, b) { }
+true = 2
+var import = 3
+function g(rest...) { }
+x = import
+continue = 1
+#> compile_new_errors.bzz:3:19: error: the parameter 'b' needs a default value, as the one before it has one
+#> compile_new_errors.bzz:4:1: error: 'true' is a reserved word, it can't be used as a name; to compile a Buzz 1 script that uses it, give --std=1
+#> compile_new_errors.bzz:5:5: error: 'import' is a reserved word, it can't be used as a name; to compile a Buzz 1 script that uses it, give --std=1
+#> compile_new_errors.bzz:6:16: error: parameters that take the other arguments ('rest...') are not available yet
+#> compile_new_errors.bzz:7:5: error: 'import' is reserved for modules, which are not available yet; use 'include'
+#> compile_new_errors.bzz:8:1: error: 'continue' is a reserved word, it can't be used as a name; to compile a Buzz 1 script that uses it, give --std=1

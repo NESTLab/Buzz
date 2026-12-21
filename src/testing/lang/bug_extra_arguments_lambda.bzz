@@ -1,10 +1,12 @@
 # Extra arguments must not move the parameters of a lambda created by the function
 #@ xfail M3 the lambda reads an extra argument instead of its parameter
+#@ warnings
 function f(a) {
   var g = function(x) { return x }
   return g(42)
 }
 log(f(1))
 log(f(1, 2, 3))
+#> bug_extra_arguments_lambda.bzz:9:5: warning: f() takes 1 argument, but this call gives 3
 #> 42
 #> 42

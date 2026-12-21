@@ -1,0 +1,31 @@
+#
+# What every ARGoS robot controller provides (src/buzz/argos/buzz_controller.cpp).
+# The robot descriptions footbot.bzi, eyebot.bzi and spiri.bzi include this file.
+#
+
+# Prints its arguments in the ARGoS log, after the robot id
+function log(values...)
+
+# Debugging tools, drawn in the ARGoS window
+
+# Prints its arguments above the robot
+function debug.print(values...)
+# Sets the color of the text of debug.print(), from 0 to 255
+function debug.set_color(r, g, b)
+# Draws a ray from the robot to (x0, y0, z0), or from (x0, y0, z0) to (x1, y1, z1),
+# in the frame of the robot
+function debug.rays.add(r, g, b, x0, y0, z0, x1 = nil, y1 = nil, z1 = nil)
+function debug.rays.clear()
+# Only with a positioning sensor. Arguments: none, (maxpoints), (r, g, b),
+# or (maxpoints, r, g, b)
+function debug.trajectory.enable(a = nil, b = nil, c = nil, d = nil)
+function debug.trajectory.disable()
+function debug.trajectory.clear()
+# Messages waiting to be sent: .total, .broadcast, .swarm, .vstig
+var debug.msgqueue
+
+# Only with a positioning sensor:
+#   pose.position.x, .y, .z; pose.orientation.yaw, .pitch, .roll (radians)
+var pose
+# Only with a battery sensor: battery.available_charge, battery.time_left
+var battery

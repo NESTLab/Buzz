@@ -1,5 +1,4 @@
 # The libraries do not touch the variables of the script
-#@ xfail M4 matrix.bzz uses the global i
 include "include/matrix.bzz"
 n = 0
 i = 0

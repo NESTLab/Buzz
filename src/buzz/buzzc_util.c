@@ -4,6 +4,7 @@
 #include "buzzc_int.h"
 #include <errno.h>
 #include <limits.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -198,6 +199,7 @@ void buzzc_print_diags(buzzc_t c, FILE* f) {
 
 uint32_t buzzc_file_add(buzzc_t c, const char* name, const char* text, size_t len) {
    struct buzzc_file_s sf;
+   memset(&sf, 0, sizeof(sf));
    sf.path = buzzc_strndup(c, name, strlen(name));
    sf.text = buzzc_strndup(c, text, len);
    sf.len = len;
@@ -279,4 +281,55 @@ uint32_t buzzc_string_id(buzzc_t c, const char* str, uint32_t len) {
    c->strtab[h] = e;
    buzzc_vec_push(c, c->strings, e);
    return e.id;
+}
+
+/****************************************/
+/****************************************/
+
+uint64_t buzzc_int_literal(const char* s, uint32_t len) {
+   uint64_t v = 0;
+   if(len > 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) {
+      for(uint32_t i = 2; i < len; ++i) {
+         char ch = s[i];
+         uint64_t d = (ch >= '0' && ch <= '9') ? (uint64_t)(ch - '0') :
+            (ch >= 'a' && ch <= 'f') ? (uint64_t)(ch - 'a' + 10) : (uint64_t)(ch - 'A' + 10);
+         if(v > (UINT64_MAX >> 4)) return UINT64_MAX;
+         v = v * 16 + d;
+      }
+      return v;
+   }
+   for(uint32_t i = 0; i < len; ++i) {
+      uint64_t d = (uint64_t)(s[i] - '0');
+      if(v > (UINT64_MAX - d) / 10) return UINT64_MAX;
+      v = v * 10 + d;
+   }
+   return v;
+}
+
+float buzzc_float_literal(const char* s, uint32_t len) {
+   char buf[128];
+   char* b = len < sizeof(buf) ? buf : (char*)malloc(len + 1);
+   if(!b) return HUGE_VALF;
+   memcpy(b, s, len);
+   b[len] = 0;
+   float f = strtof(b, NULL);
+   if(b != buf) free(b);
+   return f;
+}
+
+int buzzc_is_pure(buzzc_node_t n) {
+   switch(n->kind) {
+      case BUZZC_N_NIL:
+      case BUZZC_N_INT:
+      case BUZZC_N_FLOAT:
+      case BUZZC_N_STRING:
+      case BUZZC_N_NAME:
+         return 1;
+      case BUZZC_N_MEMBER:
+         return buzzc_is_pure(n->a);
+      case BUZZC_N_INDEX:
+         return buzzc_is_pure(n->a) && buzzc_is_pure(n->b);
+      default:
+         return 0;
+   }
 }

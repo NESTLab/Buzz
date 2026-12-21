@@ -116,7 +116,7 @@ void* buzzdarray_makeslot(buzzdarray_t da,
    /* Increase size */
    ++(da->size);
    /* Return pointer to the slot */
-   return buzzdarray_rawget(da, pos);
+   return buzzdarray_rawget(da, i);
 }
 
 /****************************************/
@@ -125,10 +125,10 @@ void* buzzdarray_makeslot(buzzdarray_t da,
 void buzzdarray_insert(buzzdarray_t da,
                        uint32_t pos,
                        const void* data) {
-   /* Create the slot */
+   /* Create the slot; past the end, the element goes at the end */
    void* slot = buzzdarray_makeslot(da, pos);
    /* Add element at the specified position */
-   if(slot != NULL) buzzdarray_set(da, pos, data);
+   if(slot != NULL) memcpy(slot, data, da->elem_size);
 }
 
 /****************************************/

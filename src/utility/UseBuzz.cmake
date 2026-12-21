@@ -11,11 +11,16 @@
 # ::
 #
 #  buzz_make(script.bzz
-#            [INCLUDES dep1.bzz [dep2.bzz ...]])
+#            [INCLUDES dep1.bzz [dep2.bzz ...]]
+#            [ROBOTS robot1 [robot2 ...]])
 #
 # This command compiles script.bzz. If the script depends on other
 # files that should trigger re-compilation if modified, the option
 # INCLUDES should be used.
+#
+# ROBOTS gives the robot descriptions (.bzi files) to check the script
+# against, as bzzc --robot does: a path, or a name such as footbot that
+# bzzc looks for in the include path and in share/buzz/robots.
 #
 # The compilation process looks for include files using the path lists
 # specified in these variables:
@@ -40,6 +45,7 @@
 #     include(UseBuzz)
 #     buzz_make(script1.bzz)
 #     buzz_make(script2.bzz INCLUDES inc1.bzz inc2.bzz)
+#     buzz_make(script3.bzz ROBOTS footbot)
 #   endif(BUZZ_FOUND)
 #
 #   find_package(Buzz REQUIRED)
@@ -79,8 +85,18 @@ function(buzz_make _SCRIPT)
   cmake_parse_arguments(_buzz_make
     ""             # Options
     ""             # One-value parameters
-    "INCLUDES" # Multi-value parameters
+    "INCLUDES;ROBOTS" # Multi-value parameters
     ${ARGN})
+  # Robot descriptions; a file of the project also triggers re-compilation
+  set(_buzz_make_ROBOT_OPTIONS)
+  set(_buzz_make_ROBOT_FILES)
+  foreach(_buzz_make_ROBOT ${_buzz_make_ROBOTS})
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${_buzz_make_ROBOT}")
+      set(_buzz_make_ROBOT "${CMAKE_CURRENT_SOURCE_DIR}/${_buzz_make_ROBOT}")
+      list(APPEND _buzz_make_ROBOT_FILES "${_buzz_make_ROBOT}")
+    endif()
+    list(APPEND _buzz_make_ROBOT_OPTIONS "--robot" "${_buzz_make_ROBOT}")
+  endforeach()
   # Compose include path, putting : instead of ;
   set(_buzz_make_BUZZ_INCLUDE_PATH)
   if(NOT $ENV{BUZZ_INCLUDE_PATH} STREQUAL "")
@@ -101,12 +117,13 @@ function(buzz_make _SCRIPT)
     OUTPUT "${_buzz_make_BYTECODE}" "${_buzz_make_BASM}" "${_buzz_make_DEBUG}"
     COMMAND "${BUZZ_COMPILER}"
     ${_buzz_make_BUZZ_INCLUDE_PATH}
+    ${_buzz_make_ROBOT_OPTIONS}
     -b "${_buzz_make_BYTECODE}"
     -d "${_buzz_make_DEBUG}"
     -a "${_buzz_make_BASM}"
     "${CMAKE_CURRENT_SOURCE_DIR}/${_SCRIPT}"
     MAIN_DEPENDENCY "${CMAKE_CURRENT_SOURCE_DIR}/${_SCRIPT}"
-    DEPENDS ${_buzz_make_INCLUDES}
+    DEPENDS ${_buzz_make_INCLUDES} ${_buzz_make_ROBOT_FILES}
     COMMENT "Compiling Buzz script ${_SCRIPT}${_buzz_make_INCLUDES_msg}")
   # Add target, so compilation is executed
   add_custom_target("${_SCRIPT}" ALL DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/${_SCRIPT}" "${_buzz_make_BYTECODE}" "${_buzz_make_DEBUG}" ${_buzz_make_INCLUDES})

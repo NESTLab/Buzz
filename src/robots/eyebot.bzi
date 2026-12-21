@@ -1,0 +1,25 @@
+#
+# The eye-bot of ARGoS (src/buzz/argos/buzz_controller_eyebot.cpp).
+# Most names exist only when the robot has the device in the .argos file.
+#
+include "argos/common.bzi"
+
+# Flight (quadrotor actuator; takeoff and land also need a positioning sensor)
+function takeoff()
+function land()
+# Moves toward the vector (x, y), in the frame of the robot
+function goto(x, y)
+function gotoc(x, y)
+# Moves with a linear and an angular speed
+function gotop(linear, angular)
+# Turns to the given yaw, in radians
+function rotate(yaw)
+
+# LEDs, colors from 0 to 255
+function set_leds(r, g, b)
+function set_led(index, r, g, b)
+
+# Camera: blobs[i].px, .py, .color (.red, .green, .blue)
+function camera_enable()
+function camera_disable()
+var blobs

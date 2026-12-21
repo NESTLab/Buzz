@@ -1,0 +1,4 @@
+# Includes rel_b.bzz and rel_shadow.bzz from its own directory
+include "rel_b.bzz"
+include "rel_shadow.bzz"
+log("rel_a")

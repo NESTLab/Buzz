@@ -1,4 +1,5 @@
 function none() { }
+#@ warnings
 function early(x) { if(x > 0) { return "positive" } return "other" }
 function many(a, b, c, d) { var e = a + b var f = c + d return e * f }
 log(none())
@@ -6,6 +7,8 @@ log(early(1), " ", early(-1))
 log(many(1, 2, 3, 4))
 function scope() { var hidden = 1 visible = 2 return hidden }
 log(scope(), " ", hidden, " ", visible)
+#> functions.bzz:8:35: warning: 'visible' is a global variable that only functions assign: write 'var visible' here for a local variable, or outside functions for a global one
+#> functions.bzz:9:19: warning: 'hidden' is not defined: the script never assigns it, and bzzsim does not provide it
 #> [nil]
 #> positive other
 #> 21

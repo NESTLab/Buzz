@@ -944,7 +944,9 @@ buzzvm_state buzzvm_step(buzzvm_t vm) {
       case BUZZVM_INSTR_LLOAD: {
          inc_pc();
          get_arg(uint32_t);
-         buzzvm_lload(vm, arg);
+         /* A missing argument is nil */
+         if(vm->lsyms && arg >= buzzdarray_size(vm->lsyms->syms)) buzzvm_pushnil(vm);
+         else buzzvm_lload(vm, arg);
          break;
       }
       case BUZZVM_INSTR_LSTORE: {
@@ -1701,6 +1703,12 @@ buzzvm_state buzzvm_lstore(buzzvm_t vm, uint32_t idx) {
    buzzvm_stack_assert((vm), 1);
    buzzobj_t o = buzzvm_stack_at(vm, 1);
    buzzvm_pop(vm);
+   /* Past the end, the slots in between are nil: they are missing arguments */
+   if(idx > buzzdarray_size(vm->lsyms->syms)) {
+      buzzobj_t nil = buzzheap_newobj(vm, BUZZTYPE_NIL);
+      while(idx > buzzdarray_size(vm->lsyms->syms))
+         buzzdarray_push(vm->lsyms->syms, &nil);
+   }
    buzzdarray_set((vm)->lsyms->syms, idx, &o);
    return vm->state;
 }

@@ -1,0 +1,24 @@
+# Errors found after parsing in the syntax added by Buzz 2
+#@ compile-error
+break
+function f() {
+  continue
+  while(1) {
+    var g = function() { break }
+  }
+}
+function h() {
+  var {p, p} = { .p = 1 }
+}
+v = 4294967296
+w = 0x100000000
+k = 1e39
+n = -2147483649
+#> compile_new_scope_errors.bzz:3:1: error: 'break' can only be used inside a loop
+#> compile_new_scope_errors.bzz:5:3: error: 'continue' can only be used inside a loop
+#> compile_new_scope_errors.bzz:7:26: error: 'break' can only be used inside a loop
+#> compile_new_scope_errors.bzz:11:11: error: 'p' appears twice
+#> compile_new_scope_errors.bzz:13:5: error: the integer 4294967296 is too large: integers have 32 bits, from -2147483648 to 2147483647
+#> compile_new_scope_errors.bzz:14:5: error: the integer 0x100000000 is too large: integers have 32 bits, from 0x0 to 0xFFFFFFFF
+#> compile_new_scope_errors.bzz:15:5: error: the number 1e39 is too large for a 32-bit float (at most about 3.4e38)
+#> compile_new_scope_errors.bzz:16:6: error: the integer -2147483649 is too small: integers have 32 bits, from -2147483648 to 2147483647

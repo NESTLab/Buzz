@@ -32,6 +32,7 @@ The API documentation presents Buzz's syntax and available functions. It is stru
 12. [Virtual Stigmergy](#vstig)
 13. [Neighbor Management](#neighbors)
 14. [User Data](#userdata)
+15. [Robot Descriptions](#robots)
 <a name="comments"></a>
 
 # Comments
@@ -50,8 +51,12 @@ include "otherfile.bzz"
 NOTE: A specific file can be included only once.
 Any 'include' statement for a file is ignored after the first inclusion
 occurred.
-Relative paths are automatically transformed into absolute paths before
-including a file.
+
+The file is looked for next to the file that includes it, then relative
+to the current directory, then in the directories of the environment
+variable `BUZZ_INCLUDE_PATH` (separated by `:`), then in the directories
+given to `bzzc -I`. A library can therefore include its own files with
+just their names.
 
 <a name="variables"></a>
 
@@ -80,9 +85,10 @@ n = 7
 Buzz supports the following primitive types:
 - `nil` : encodes an unknown value for a variable, or a `false`
     [condition](#contrstruct)
-- `integer` : a 32-bit signed integer (e.g., `90`)
+- `integer` : a 32-bit signed integer (e.g., `90`, or `0xFF` in
+    hexadecimal). An integer that does not fit in 32 bits is an error.
 - `float` : a 32-bit floating-point value (e.g., `1.0`, `0.25`,
-    `.5`)
+    `1e-3`)
 - `string` : a [strings](#strings) of characters (e.g., `"hello,
     world!"`)
 - `table` : a structured type to encode various kinds of data
@@ -93,6 +99,8 @@ Buzz supports the following primitive types:
     information.
 
 The type of a variable can be checked with `type(my_variable)`.
+
+There is no boolean type: `true` and `false` are the integers 1 and 0.
 
 <a name="scope"></a>
 
@@ -117,6 +125,15 @@ function f() {
     j = 5       # j is a global variable
 }
 ```
+A global variable that only functions assign, such as `j` above, is
+often a forgotten `var`: the compiler warns about it. To make it a
+global variable on purpose, assign it outside functions too, for
+instance with `var j` at the top of the script. A script whose first
+word is `strict`, alone on its line, makes this warning an error.
+
+The compiler also warns about local variables that are never used
+(names that start with `_` are exempt) and about local variables that
+hide a variable of the enclosing function.
 
 <a name="contrstruct"></a>
 
@@ -133,6 +150,20 @@ log(not 1)    # 0
 log(2 or 0)   # 1
 log(1 or 0)   # 1
 log(1 and 1)  # 1
+log(true)     # 1
+```
+
+`and` and `or` compute their right side only when it is needed. Use
+`not`, not `!`, to negate a condition: `!` is the bitwise not, and `!1`
+is -2, which is true.
+
+`c ? a : b` is `a` if `c` is true, and `b` otherwise; only one of `a`
+and `b` is computed. `a ?? b` is `a`, or `b` if `a` is `nil`. Unlike
+`or`, it keeps the value 0:
+```ruby
+speed = fast ? 10 : 2
+gain = params.gain ?? 1.0   # 1.0 if params.gain is nil
+log(0 ?? 5)                 # 0
 ```
 
 <a name="comparisonoperators"></a>
@@ -204,6 +235,17 @@ while (i < 20) {
 }
 ```
 
+`break` leaves a `while` or `for` loop, and `continue` goes to its next
+iteration:
+```ruby
+while (true) {
+    var reading = sense()
+    if (reading == nil) continue
+    if (reading > 100) break
+    log(reading)
+}
+```
+
 <a name="for"></a>
 
 ## `for` Statement
@@ -212,6 +254,13 @@ Note that statements defining the loop (like `i=0`) are separated by *commas*.
 
 ```ruby
 for (i = 0, i < 10, i = i + 1) {
+    log(i)
+}
+```
+
+With `var`, the counter exists only in the loop:
+```ruby
+for (var i = 0, i < 10, i += 1) {
     log(i)
 }
 ```
@@ -250,6 +299,31 @@ t = { .x = 1, .2 = 5.6, .4.5 = "k" }
 ```
 This syntax creates a table that contains three pairs: `("x", 1)`,
 `(2, 5.6)`, and `(4.5, "k")`. The table is stored in variable `t`.
+
+A key can also be computed, and a comma after the last element is
+allowed:
+```ruby
+k = "name"
+t = {
+    [k] = "foot-bot",
+    [id + 1] = "next",
+}
+```
+
+A list of values in square brackets is a table whose keys are 0, 1,
+2, and so on:
+```ruby
+a = [10, 20, 30]   # same as { .0 = 10, .1 = 20, .2 = 30 }
+log(a[1])          # 20
+```
+
+Several values can be taken out of a table at once. `var {x, y} = t`
+declares `x` and `y` and sets them to `t.x` and `t.y`; `var [q, r] = t`
+declares `q` and `r` and sets them to `t[0]` and `t[1]`:
+```ruby
+var {x, y} = pose.position
+var [first, second] = neighbors_sorted
+```
 
 To add new values to a table, or to set new values for existing
 keys (remember that in hash maps keys can't be duplicated!), use
@@ -325,7 +399,7 @@ Table contents can be handled through a number of dedicated functions.
   calculate the average of the values in a table, write the
   following code:
   ```ruby
-  t = { .1 = 1.0, .2 = 2.0, 3. = 3.0 }
+  t = { .1 = 1.0, .2 = 2.0, .3 = 3.0 }
   average = reduce(t, function(key, value, accumulator) {
         return value + accumulator
     }, 0.0) / size(t)
@@ -352,8 +426,22 @@ function my_add(x, y) {
 }
 
 # Function call: z = 1 + 2 = 3
-z = myadd(1, 2)
+z = my_add(1, 2)
 ```
+
+A parameter can have a default value, used when the argument is
+missing or `nil`. The parameters after a parameter with a default need
+one too:
+```ruby
+function move(distance, speed = 1.0) {
+    log(distance, " at ", speed)
+}
+move(5)        # 5 at 1.0
+move(5, 2.0)   # 5 at 2.0
+```
+A missing argument without a default is `nil`, and an extra argument
+is ignored. The compiler warns when a call gives the wrong number of
+arguments to a function defined with `function name()`.
 
 Functions that do not return an explicit value implicitly return `nil`:
 ```ruby
@@ -387,6 +475,11 @@ function my_outer(x) {
 # Function call: z = 1 + 2 = 3
 z = my_outer(1)
 ```
+An inner function is a local variable of the outer one, as if it were
+written `var my_inner = function(y) { ... }`. Like the [function
+pointers](#funpoint) below, it gets a copy of the variables of the
+outer function when it is created, before it has its own value: it
+can't call itself (the compiler warns).
 
 <a name="funpoint"></a>
 
@@ -555,6 +648,9 @@ x = 5^(4 % (3 * (2 + 1)))
 # x = 5^4
 # x = 625.0
 ```
+`x += 1` is short for `x = x + 1`; `-=`, `*=`, `/=` and `%=` work the
+same way, also on table elements, as in `t.count += 1`.
+
 As the above example shows, the power operator transforms its
 operands into float, even if the operands are both integers. The
 other operators return an integer if both operands are integer,
@@ -749,6 +845,10 @@ math.matrix.sub(my_identity, my_matrix)
 <a name="strings"></a>
 
 # Strings
+Strings are written in single or double quotes. In a string, `\n` is
+a new line, `\t` a tab, and `\xNN` the character with the hexadecimal
+code `NN`, such as `\x41` for `A`.
+
 ## Built-in String Operations
 - `string.length(s)` returns the length of string `s`
 - `string.sub(s, ...)` returns a substring of the given string. Two
@@ -1068,3 +1168,40 @@ neighbors.broadcast("topic", value)
 <a name="userdata"></a>
 
 # User Data
+
+<a name="robots"></a>
+
+# Robot Descriptions
+Most functions and values that a script uses come from the robot, not
+from Buzz: `set_wheels()` on a foot-bot, `takeoff()` on an eye-bot,
+`pose` on a robot with a positioning sensor. A robot description, a
+`.bzi` file, lists them, so that the compiler can check that a script
+uses only names that exist, with the right number of arguments:
+```
+bzzc --robot footbot script.bzz
+```
+Buzz installs the descriptions of the ARGoS robots (`footbot`,
+`eyebot`, `spiri`) and of ROSBuzz (`rosbuzz`). A description looks like
+the functions of a script, without their bodies:
+```ruby
+# The robot gives the global variable pose
+var pose
+# A function with two arguments
+function set_wheels(left, right)
+# A function in a table, with an optional argument
+function leds.set(color, which = nil)
+# A function that takes any number of arguments
+function log(values...)
+```
+
+A script meant for several robots is compiled with all of them, such
+as `bzzc --robot footbot --robot eyebot script.bzz`. A name that only
+some of them have must be tested before it is used:
+```ruby
+if (set_wheels != nil) {
+    set_wheels(10, 10)
+}
+```
+Without a robot description, the compiler lists the names that the
+robot must provide in a single note. The exact rules are in the
+[syntax specification](technical-specifications/syntax.md#robot-descriptions).

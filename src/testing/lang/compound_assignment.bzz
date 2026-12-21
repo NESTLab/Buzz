@@ -1,0 +1,57 @@
+# += -= *= /= %= on names, members and indexes
+x = 10
+x += 5
+x -= 3
+x *= 2
+x /= 4
+log(x)
+y = 17
+y %= 5
+log(y)
+t = { .a = 1, .b = { .c = 2 } }
+t.a += 10
+t.b.c *= 7
+t["a"] -= 1
+log(t.a, " ", t.b.c)
+a = [1, 2, 3]
+a[1] += 40
+log(a[0], " ", a[1], " ", a[2])
+# The table and the key are computed once
+calls = 0
+function get() { calls += 1 return t }
+get().a += 100
+get()["a"] += 1
+log(t.a, " ", calls)
+keys = 0
+function key() { keys += 1 return 2 }
+a[key()] *= 10
+log(a[2], " ", keys)
+# The same in a function, with local variables
+function f() {
+  var n = 1
+  n += 2
+  n *= n
+  var u = { .v = 5 }
+  var count = 0
+  var pick = function() { count += 1 return u }
+  pick().v += 1
+  pick()[string.concat("v", "")] *= 3
+  u.v %= 7
+  return string.concat(string.tostring(n), " ", string.tostring(u.v))
+}
+log(f())
+# Floats
+z = 1.0
+z /= 2
+log(z)
+z += 0.25
+log(z)
+#> 6
+#> 2
+#> 10 14
+#> 1 42 3
+#> 111 2
+#> 30 1
+#> 9 4
+#> 0.500000
+#> 0.750000

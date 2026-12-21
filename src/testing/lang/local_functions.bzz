@@ -1,0 +1,31 @@
+# function name() inside a function makes a local variable
+function area(w, h) {
+  function half(v) { return v / 2 }
+  return half(w * h)
+}
+log(area(4, 6))
+# It sees the parameters and variables defined before it
+function counter(start) {
+  var step = 2
+  function next(n) { return n + step + start }
+  return next(1)
+}
+log(counter(10))
+# It does not change a global of the same name
+function helper() { return "global" }
+function user() {
+  function helper() { return "local" }
+  return helper()
+}
+log(user(), " ", helper())
+# Several local functions; the later ones can call the earlier ones
+function calc(x) {
+  function double(v) { return v * 2 }
+  function quad(v) { return double(double(v)) }
+  return quad(x)
+}
+log(calc(3))
+#> 12
+#> 13
+#> local global
+#> 12

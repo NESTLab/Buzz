@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Damages Buzz scripts or bytecode, and checks that nothing crashes or hangs.
 
-  fuzz_files.py --what script    --bzzc C [--bzzasm A] files.bzz...
+  fuzz_files.py --what script    --bzzc C [--bzzasm A] [--robot R.bzi...] files.bzz...
   fuzz_files.py --what bytecode  --bzzc C --bzzsim S files.bzz...
 
-Errors are fine, crashes are not. With --bzzasm, the assembly of each damaged
+Errors are fine, crashes are not. Scripts are compiled with random options among
+--std=1, --migrate and -w, and with the robot descriptions given with --robot;
+some of the robot descriptions are damaged too. With --bzzasm, the assembly of each damaged
 script that compiles is assembled again, and must give the same bytecode. The first input that crashes is kept in the
 current directory. Same seed, same inputs.
 """
@@ -21,7 +23,10 @@ import tempfile
 
 TOKENS = ["{", "}", "(", ")", "[", "]", ",", ".", "=", "==", "+", "-", "^", "%", "not", "and",
           "or", "if", "else", "while", "for", "var", "function", "return", "nil", "include",
-          '"', "'", "#", "\n", "0", "1.5", "x", "self", "\\", "\x00", "@@"]
+          '"', "'", "#", "\n", "0", "1.5", "x", "self", "\\", "\x00", "@@",
+          # Buzz 2
+          "?", ":", "??", "+=", "-=", "*=", "/=", "%=", "...", "!", "0x1F", "1e-3", "0x", "1e",
+          "\\x41", "\\x", "break", "continue", "true", "false", "import", "strict", "_"]
 
 
 def damage_script(text, rnd):
@@ -78,6 +83,7 @@ def main():
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("-n", "--iterations", type=int, default=200)
     p.add_argument("-I", "--include", action="append", default=[])
+    p.add_argument("--robot", action="append", default=[])
     p.add_argument("files", nargs="+")
     args = p.parse_args()
     rnd = random.Random(args.seed)
@@ -105,7 +111,16 @@ def main():
                 for f in (bo, bdb, basm):
                     if os.path.exists(f):
                         os.remove(f)
-                problem = run([args.bzzc, "-b", bo, "-d", bdb, "-a", basm, script], env)
+                options = [o for o in ("--std=1", "--migrate", "-w") if rnd.random() < 0.15]
+                for r in args.robot:
+                    if rnd.random() < 0.5:
+                        options += ["--robot", r]
+                if args.robot and rnd.random() < 0.2:
+                    robot = base + "_robot.bzi"
+                    with open(robot, "w") as f:
+                        f.write(damage_script(open(rnd.choice(args.robot)).read(), rnd))
+                    options += ["--robot", robot]
+                problem = run([args.bzzc] + options + ["-b", bo, "-d", bdb, "-a", basm, script], env)
                 if not problem and args.bzzasm and os.path.exists(bo):
                     problem = run([args.bzzasm, basm, base + "2.bo", base + "2.bdb"], env)
                     if not problem and not (filecmp.cmp(bo, base + "2.bo", shallow=False) and

@@ -2,10 +2,12 @@
 #@ sim -n 2 -s 10
 #@ count
 #@ xfail M5 kin(n) fails
+#@ warnings
 a = swarm.create(1)
 b = swarm.create(2)
 function init() { a.join() if(id == 0) b.join() }
 function step() {
   if(sim.step == 10) a.exec(function() { log(neighbors.kin(0).count(), " ", neighbors.kin().count()) })
 }
+#> bug_swarm_kin.bzz:10:56: warning: neighbors.kin() takes 0 arguments, but this call gives 1
 #> 2x 1 1

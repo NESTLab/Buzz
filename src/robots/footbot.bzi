@@ -1,0 +1,41 @@
+#
+# The foot-bot of ARGoS (src/buzz/argos/buzz_controller_footbot.cpp).
+# Most names exist only when the robot has the device in the .argos file.
+#
+include "argos/common.bzi"
+
+# Wheels (differential steering actuator)
+
+# Speeds of the wheels, in cm/s
+function set_wheels(left, right)
+# Moves toward the vector (x, y), in the frame of the robot
+function goto(x, y)
+function gotoc(x, y)
+# Moves with a linear and an angular speed
+function gotop(linear, angular)
+
+# LEDs, colors from 0 to 255
+function set_leds(r, g, b)
+function set_led(index, r, g, b)
+
+# Omnidirectional camera: blobs[i].distance, .angle, .color (.red, .green, .blue)
+function camera_enable()
+function camera_disable()
+var blobs
+
+# Gripper
+function gripper_lock()
+function gripper_unlock()
+
+# Turret
+function turret_enable()
+function turret_disable()
+function turret_set(angle)
+
+# Proximity sensors: proximity[i].value, proximity[i].angle
+var proximity
+# Light sensors: light[i].value, light[i].angle
+var light
+# Wheel encoders: wheels.velocity.left, .right; wheels.covered_distance.left, .right;
+# wheels.axis_length
+var wheels

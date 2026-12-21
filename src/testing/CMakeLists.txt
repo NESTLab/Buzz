@@ -51,6 +51,10 @@ target_link_libraries(testbuzzset buzz)
 add_executable(test_buzzc test_buzzc.c)
 target_link_libraries(test_buzzc buzzc buzz buzzdbg)
 add_test(NAME capi/compiler COMMAND test_buzzc WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+# bzzc --builtins prints the built-in names as a robot description
+add_test(NAME bzzc/builtins COMMAND bzzc --builtins)
+set_tests_properties(bzzc/builtins PROPERTIES
+  PASS_REGULAR_EXPRESSION "function log\\(values\\.\\.\\.\\)\nfunction type\\(x\\)")
 
 add_executable(testbuzzstrman testbuzzstrman.c)
 target_link_libraries(testbuzzstrman buzz)
@@ -183,6 +187,7 @@ if(NOT CMAKE_CROSSCOMPILING)
       add_test(NAME ${_name}
         COMMAND ${BUZZ_PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/runtest.py
         ${_tools} ${_roundtrip} --bzzsim $<TARGET_FILE:bzzsim>
+        --robot ${CMAKE_CURRENT_SOURCE_DIR}/sim/bzzsim.bzi
         -I ${CMAKE_SOURCE_DIR} ${_sanitized}
         ${CMAKE_CURRENT_SOURCE_DIR}/${_script})
     endforeach(_script)
@@ -193,9 +198,15 @@ if(NOT CMAKE_CROSSCOMPILING)
     #
     set(_knownbug ${BUZZ_PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/knownbug.py)
     file(GLOB _scripts lang/*.bzz)
+    file(GLOB _robots ${CMAKE_SOURCE_DIR}/robots/*.bzi)
+    set(_robot_options --robot ${CMAKE_CURRENT_SOURCE_DIR}/sim/bzzsim.bzi)
+    foreach(_robot ${_robots})
+      list(APPEND _robot_options --robot ${_robot})
+    endforeach()
     add_test(NAME fuzz/scripts
       COMMAND ${BUZZ_PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/fuzz_files.py
-      --what script ${_tools} --bzzasm $<TARGET_FILE:bzzasm> -I ${CMAKE_SOURCE_DIR} -n 200 ${_scripts})
+      --what script ${_tools} --bzzasm $<TARGET_FILE:bzzasm> -I ${CMAKE_SOURCE_DIR} -n 200
+      ${_robot_options} ${_scripts})
     add_test(NAME fuzz/bytecode
       COMMAND ${_knownbug} "M3 bytecode is not checked"
       ${BUZZ_PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/fuzz_files.py
@@ -211,3 +222,16 @@ if(NOT CMAKE_CROSSCOMPILING)
       $<TARGET_FILE:fuzz_messages> ${CMAKE_CURRENT_BINARY_DIR}/fuzz_messages.bo 1 2000)
   endif(BUZZ_PYTHON3)
 endif(NOT CMAKE_CROSSCOMPILING)
+
+#
+# The Emacs mode, when Emacs is installed
+#
+find_program(BUZZ_EMACS emacs)
+if(BUZZ_EMACS AND NOT CMAKE_CROSSCOMPILING)
+  add_test(NAME emacs/buzz-mode
+    COMMAND ${BUZZ_EMACS} -Q --batch
+    -l ${CMAKE_CURRENT_SOURCE_DIR}/emacs/buzz-mode-tests.el
+    -f ert-run-tests-batch-and-exit)
+  set_tests_properties(emacs/buzz-mode PROPERTIES ENVIRONMENT
+    "BUZZ_MODE_FILE=${CMAKE_SOURCE_DIR}/utility/buzz-mode.el;BUZZ_TEST_BZZC=$<TARGET_FILE:bzzc>;BUZZ_TEST_ROBOTS=${CMAKE_SOURCE_DIR}/robots")
+endif(BUZZ_EMACS AND NOT CMAKE_CROSSCOMPILING)

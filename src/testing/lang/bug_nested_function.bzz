@@ -1,10 +1,11 @@
 # A named function inside a function, as documented in api.md
-#@ xfail M2 rejected by the parser
+#@ warnings
 function outer() {
   function inner(a) { return a + 1 }
   return inner(1)
 }
 log(outer())
 log(inner)
+#> bug_nested_function.bzz:8:5: warning: 'inner' is not defined: the script never assigns it, and bzzsim does not provide it
 #> 2
 #> [nil]

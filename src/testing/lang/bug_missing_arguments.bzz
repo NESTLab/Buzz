@@ -1,10 +1,12 @@
 # Missing arguments are nil
-#@ xfail M3 local variables take their place, and the VM may crash
+#@ warnings
 function f(a, b) {
   var c = 1
   if(b == nil) log("b is nil, c is ", c)
 }
 f(1)
 f()
+#> bug_missing_arguments.bzz:7:1: warning: f() takes 2 arguments, but this call gives 1
+#> bug_missing_arguments.bzz:8:1: warning: f() takes 2 arguments, but this call gives 0
 #> b is nil, c is 1
 #> b is nil, c is 1

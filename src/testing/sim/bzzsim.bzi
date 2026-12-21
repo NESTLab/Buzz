@@ -1,0 +1,6 @@
+# bzzsim, the multi-robot simulator of the test suite (bzzsim -h lists its options)
+
+function log(values...)            # prints the values on one line, after the id of the robot
+function goto(x, y)                # moves by (x, y) cm in the frame of the robot, at most --speed per step
+function trace(value)              # adds step, robot, x, y and value to the file of --trace
+var sim                            # what the robot can't know: { .x, .y, .step, .robots }

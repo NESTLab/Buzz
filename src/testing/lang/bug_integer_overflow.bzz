@@ -1,4 +1,4 @@
 # Integers that do not fit are an error
 #@ compile-error
-#@ xfail M2 the number wraps around or is clamped
 log(3000000000)
+#> bug_integer_overflow.bzz:3:5: error: the integer 3000000000 is too large: integers have 32 bits, from -2147483648 to 2147483647

@@ -1,4 +1,5 @@
 # A parameter hides a variable of the enclosing function with the same name
+#@ warnings
 function outer(x) { var f = function(x) { return x * 2 } return f(10) }
 log(outer(1))
 function nested() {
@@ -7,5 +8,8 @@ function nested() {
   })
 }
 nested()
+#> bug_lambda_shadowing.bzz:3:38: warning: 'x' hides the variable of the same name in the enclosing function
+#> bug_lambda_shadowing.bzz:7:25: warning: 'k' hides the variable of the same name in the enclosing function
+#> bug_lambda_shadowing.bzz:7:28: warning: 'v' hides the variable of the same name in the enclosing function
 #> 20
 #> p 1
