@@ -15,7 +15,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     name: ${{ matrix.os }}, sanitizers ${{ matrix.sanitize }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install GSL and Emacs (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libgsl-dev emacs-nox
