@@ -1,4 +1,3 @@
 # D2: 0.0 is false, like 0
-#@ xfail M3 0.0 is true
 if(0.0) log("wrong") else log("ok")
 #> ok

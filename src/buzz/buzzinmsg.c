@@ -1,4 +1,5 @@
 #include "buzzvm.h"
+#include "buzzvm_int.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,14 +22,14 @@ void buzzinmsg_queue_append(buzzvm_t vm,
                             uint16_t rid,
                             buzzmsg_payload_t payload) {
    /* Check if id is already present */
-   if(!buzzdict_exists(vm->inmsgs, &rid)) {
+   if(!buzzdict_exists(VMI(vm)->inmsgs, &rid)) {
       /* Not present, create a new queue */
       buzzdarray_t q = buzzdarray_new(1, sizeof(buzzmsg_payload_t), NULL);
       /* Add it to the dict */
-      buzzdict_set(vm->inmsgs, &rid, &q);
+      buzzdict_set(VMI(vm)->inmsgs, &rid, &q);
    }
    /* Get queue corresponding to given robot id */
-   buzzdarray_t* q = (buzzdarray_t*)buzzdict_rawget(vm->inmsgs, &rid);
+   buzzdarray_t* q = (buzzdarray_t*)buzzdict_rawget(VMI(vm)->inmsgs, &rid);
    /* Append payload to queue */
    buzzdarray_push(*q, &payload);
 }
@@ -45,13 +46,13 @@ int buzzinmsg_queue_extract(buzzvm_t vm,
                             uint16_t* rid,
                             buzzmsg_payload_t* payload) {
    /* Nothing to do if queue is empty */
-   if(buzzinmsg_queue_isempty(vm->inmsgs)) return 0;
+   if(buzzinmsg_queue_isempty(VMI(vm)->inmsgs)) return 0;
    /* Look for (id,queue) in first non-empty bucket in dict */
    buzzdarray_t q = NULL;
-   for(uint32_t i = 0; i < vm->inmsgs->num_buckets; ++i) {
-      if(vm->inmsgs->buckets[i]) {
+   for(uint32_t i = 0; i < VMI(vm)->inmsgs->num_buckets; ++i) {
+      if(VMI(vm)->inmsgs->buckets[i]) {
          const struct buzzdict_entry_s* e =
-            &buzzdarray_get(vm->inmsgs->buckets[i],
+            &buzzdarray_get(VMI(vm)->inmsgs->buckets[i],
                             0,
                             struct buzzdict_entry_s);
          *rid = *(uint16_t*)(e->key);
@@ -64,7 +65,7 @@ int buzzinmsg_queue_extract(buzzvm_t vm,
    buzzdarray_pop(q);
    /* If array is empty, remove (id,array entry) from dict */
    if(buzzdarray_isempty(q))
-      buzzdict_remove(vm->inmsgs, rid);
+      buzzdict_remove(VMI(vm)->inmsgs, rid);
    /* All done */
    return 1;
 }

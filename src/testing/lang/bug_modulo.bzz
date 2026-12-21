@@ -1,5 +1,4 @@
 # The result of % has the sign of the divisor, for all number types
-#@ xfail M3 wrong for mixed types and negative divisors
 log(-1 % 2.5)
 log(-1.5 % 2)
 log(-5 % -3)

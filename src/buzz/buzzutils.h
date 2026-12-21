@@ -402,11 +402,12 @@ extern "C" {
 
    /**
     * Iterates over all entries in t_table, calling fn(vm, key, val, data)
-    * for each entry.  Order is unspecified (hash map semantics).
+    * for each entry, in the order in which they were added.
     *
-    * NOTE: fn must not add, change or remove entries of t_table, not even
-    * with the buzztable_*set*() functions. It may use the stack if it leaves
-    * it as it found it, as the buzztable_*() functions do.
+    * fn may change the table: entries it removes are not visited, and
+    * entries it adds are not visited either. It may use the stack if it
+    * leaves it as it found it, as the buzztable_*() functions do. The key
+    * and the value are valid until fn returns.
     * @param t_vm The VM.
     * @param t_table The table.
     * @param t_fn The function to call.

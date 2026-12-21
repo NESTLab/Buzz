@@ -1,4 +1,5 @@
 #include "buzzvm.h"
+#include "buzzvm_int.h"
 #include "buzzheap.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -129,12 +130,12 @@ void buzzoutmsg_queue_destroy(buzzoutmsg_queue_t* msgq) {
 
 uint32_t buzzoutmsg_queue_size(buzzvm_t vm) {
    return
-      buzzdarray_size(vm->outmsgs->queues[BUZZMSG_BROADCAST]) +
-      buzzdarray_size(vm->outmsgs->queues[BUZZMSG_SWARM_LIST]) +
-      buzzdarray_size(vm->outmsgs->queues[BUZZMSG_SWARM_JOIN]) +
-      buzzdarray_size(vm->outmsgs->queues[BUZZMSG_SWARM_LEAVE]) +
-      buzzdarray_size(vm->outmsgs->queues[BUZZMSG_VSTIG_PUT]) +
-      buzzdarray_size(vm->outmsgs->queues[BUZZMSG_VSTIG_QUERY]);
+      buzzdarray_size(VMI(vm)->outmsgs->queues[BUZZMSG_BROADCAST]) +
+      buzzdarray_size(VMI(vm)->outmsgs->queues[BUZZMSG_SWARM_LIST]) +
+      buzzdarray_size(VMI(vm)->outmsgs->queues[BUZZMSG_SWARM_JOIN]) +
+      buzzdarray_size(VMI(vm)->outmsgs->queues[BUZZMSG_SWARM_LEAVE]) +
+      buzzdarray_size(VMI(vm)->outmsgs->queues[BUZZMSG_VSTIG_PUT]) +
+      buzzdarray_size(VMI(vm)->outmsgs->queues[BUZZMSG_VSTIG_QUERY]);
 }
 
 /****************************************/
@@ -149,7 +150,7 @@ void buzzoutmsg_queue_append_broadcast(buzzvm_t vm,
    m->bc.topic = buzzheap_clone(vm, topic);
    m->bc.value = buzzheap_clone(vm, value);
    /* Queue it */
-   buzzdarray_push(vm->outmsgs->queues[BUZZMSG_BROADCAST], &m);   
+   buzzdarray_push(VMI(vm)->outmsgs->queues[BUZZMSG_BROADCAST], &m);   
 }
 
 /****************************************/
@@ -186,9 +187,9 @@ void buzzoutmsg_queue_append_swarm_list(buzzvm_t vm,
     * - If a list message is already queued, join/leave messages are not
     */
    /* Delete every existing SWARM related message */
-   buzzdarray_clear(vm->outmsgs->queues[BUZZMSG_SWARM_LIST], 1);
-   buzzdarray_clear(vm->outmsgs->queues[BUZZMSG_SWARM_JOIN], 1);
-   buzzdarray_clear(vm->outmsgs->queues[BUZZMSG_SWARM_LEAVE], 1);
+   buzzdarray_clear(VMI(vm)->outmsgs->queues[BUZZMSG_SWARM_LIST], 1);
+   buzzdarray_clear(VMI(vm)->outmsgs->queues[BUZZMSG_SWARM_JOIN], 1);
+   buzzdarray_clear(VMI(vm)->outmsgs->queues[BUZZMSG_SWARM_LEAVE], 1);
    /* Make an array of current swarm id dictionary */
    struct dict_to_array_s da = {
       .count = 0,
@@ -204,7 +205,7 @@ void buzzoutmsg_queue_append_swarm_list(buzzvm_t vm,
    memcpy(m->sw.ids, da.data, m->sw.size * sizeof(uint16_t));
    free(da.data);
    /* Queue the new LIST message */
-   buzzdarray_push(vm->outmsgs->queues[BUZZMSG_SWARM_LIST], &m);
+   buzzdarray_push(VMI(vm)->outmsgs->queues[BUZZMSG_SWARM_LIST], &m);
 }
 
 /****************************************/
@@ -261,9 +262,9 @@ void buzzoutmsg_queue_append_swarm_joinleave(buzzvm_t vm,
     * - If a list message is already queued, join/leave messages are not
     */
    /* Is there a LIST message? */
-   if(!buzzdarray_isempty(vm->outmsgs->queues[BUZZMSG_SWARM_LIST])) {
+   if(!buzzdarray_isempty(VMI(vm)->outmsgs->queues[BUZZMSG_SWARM_LIST])) {
       /* Yes, get a handle to the message */
-      buzzoutmsg_t l = buzzdarray_get(vm->outmsgs->queues[BUZZMSG_SWARM_LIST], 0, buzzoutmsg_t);
+      buzzoutmsg_t l = buzzdarray_get(VMI(vm)->outmsgs->queues[BUZZMSG_SWARM_LIST], 0, buzzoutmsg_t);
       /* Go through the ids in the list and look for the passed id */
       uint16_t i = 0;
       while(i < l->sw.size && l->sw.ids[i] != id) ++i;
@@ -292,15 +293,15 @@ void buzzoutmsg_queue_append_swarm_joinleave(buzzvm_t vm,
       /* No LIST message present - send an individual message */
       if(type == BUZZMSG_SWARM_JOIN) {
          /* Look for a duplicate in the JOIN queue - if not add one  */
-         append_to_swarm_queue(vm->outmsgs->queues[BUZZMSG_SWARM_JOIN], id, BUZZMSG_SWARM_JOIN);
+         append_to_swarm_queue(VMI(vm)->outmsgs->queues[BUZZMSG_SWARM_JOIN], id, BUZZMSG_SWARM_JOIN);
          /* Look for an entry in the LEAVE queue and remove it  */
-         remove_from_swarm_queue(vm->outmsgs->queues[BUZZMSG_SWARM_LEAVE], id);
+         remove_from_swarm_queue(VMI(vm)->outmsgs->queues[BUZZMSG_SWARM_LEAVE], id);
       }
       else if(type == BUZZMSG_SWARM_LEAVE) {
          /* Look for an entry in the JOIN queue and remove it */
-         remove_from_swarm_queue(vm->outmsgs->queues[BUZZMSG_SWARM_JOIN], id);
+         remove_from_swarm_queue(VMI(vm)->outmsgs->queues[BUZZMSG_SWARM_JOIN], id);
          /* Look for a duplicate in the LEAVE queue - if not add one  */
-         append_to_swarm_queue(vm->outmsgs->queues[BUZZMSG_SWARM_LEAVE], id, BUZZMSG_SWARM_LEAVE);
+         append_to_swarm_queue(VMI(vm)->outmsgs->queues[BUZZMSG_SWARM_LEAVE], id, BUZZMSG_SWARM_LEAVE);
       }
    }
 }
@@ -318,7 +319,7 @@ void buzzoutmsg_queue_append_vstig(buzzvm_t vm,
    /* Virtual stigmergy to actually use */
    buzzdict_t vs = NULL;
    /* Look for the virtual stigmergy */
-   const buzzdict_t* tvs = buzzdict_get(vm->outmsgs->vstig, &id, buzzdict_t);
+   const buzzdict_t* tvs = buzzdict_get(VMI(vm)->outmsgs->vstig, &id, buzzdict_t);
    if(tvs) {
       /* Virtual stigmergy found, look for the key */
       vs = *tvs;
@@ -332,7 +333,7 @@ void buzzoutmsg_queue_append_vstig(buzzvm_t vm,
                         buzzoutmsg_obj_hash,
                         buzzoutmsg_obj_cmp,
                         NULL);
-      buzzdict_set(vm->outmsgs->vstig, &id, &vs);
+      buzzdict_set(VMI(vm)->outmsgs->vstig, &id, &vs);
    }
    /* Do we have a more recent duplicate? */
    int etype = -1, eidx = -1; /* No message to remove from the queue */
@@ -341,7 +342,7 @@ void buzzoutmsg_queue_append_vstig(buzzvm_t vm,
       if((*e)->data->timestamp >= data->timestamp) return;
       /* The duplicate is older, store data to remove it later */
       etype = (*e)->type;
-      eidx = buzzdarray_find(vm->outmsgs->queues[etype], buzzoutmsg_vstig_cmp, e);
+      eidx = buzzdarray_find(VMI(vm)->outmsgs->queues[etype], buzzoutmsg_vstig_cmp, e);
    }
    /* Create a new message */
    buzzoutmsg_t m = (buzzoutmsg_t)malloc(sizeof(union buzzoutmsg_u));
@@ -353,19 +354,19 @@ void buzzoutmsg_queue_append_vstig(buzzvm_t vm,
    buzzdict_set(vs, &m->vs.key, &m);
    if(etype > -1) {
       /* Remove the entry from the queue */
-      buzzdarray_remove(vm->outmsgs->queues[etype], eidx);
+      buzzdarray_remove(VMI(vm)->outmsgs->queues[etype], eidx);
    }
    /* Add a new message to the queue */
-   buzzdarray_push(vm->outmsgs->queues[type], &m);
+   buzzdarray_push(VMI(vm)->outmsgs->queues[type], &m);
 }
 
 /****************************************/
 /****************************************/
 
 buzzmsg_payload_t buzzoutmsg_queue_first(buzzvm_t vm) {
-   if(!buzzdarray_isempty(vm->outmsgs->queues[BUZZMSG_BROADCAST])) {
+   if(!buzzdarray_isempty(VMI(vm)->outmsgs->queues[BUZZMSG_BROADCAST])) {
       /* Take the first message in the queue */
-      buzzoutmsg_t f = buzzdarray_get(vm->outmsgs->queues[BUZZMSG_BROADCAST],
+      buzzoutmsg_t f = buzzdarray_get(VMI(vm)->outmsgs->queues[BUZZMSG_BROADCAST],
                                       0, buzzoutmsg_t);
       /* Make a new message */
       buzzmsg_payload_t m = buzzmsg_payload_new(10);
@@ -375,10 +376,10 @@ buzzmsg_payload_t buzzoutmsg_queue_first(buzzvm_t vm) {
       /* Return message */
       return m;
    }
-   else if(!buzzdarray_isempty(vm->outmsgs->queues[BUZZMSG_SWARM_LIST])) {
+   else if(!buzzdarray_isempty(VMI(vm)->outmsgs->queues[BUZZMSG_SWARM_LIST])) {
       uint16_t i;
       /* Take the first message in the queue */
-      buzzoutmsg_t f = buzzdarray_get(vm->outmsgs->queues[BUZZMSG_SWARM_LIST],
+      buzzoutmsg_t f = buzzdarray_get(VMI(vm)->outmsgs->queues[BUZZMSG_SWARM_LIST],
                                       0, buzzoutmsg_t);
       /* Make a new message */
       buzzmsg_payload_t m = buzzmsg_payload_new(10);
@@ -390,9 +391,9 @@ buzzmsg_payload_t buzzoutmsg_queue_first(buzzvm_t vm) {
       /* Return message */
       return m;      
    }
-   else if(!buzzdarray_isempty(vm->outmsgs->queues[BUZZMSG_VSTIG_PUT])) {
+   else if(!buzzdarray_isempty(VMI(vm)->outmsgs->queues[BUZZMSG_VSTIG_PUT])) {
       /* Take the first message in the queue */
-      buzzoutmsg_t f = buzzdarray_get(vm->outmsgs->queues[BUZZMSG_VSTIG_PUT],
+      buzzoutmsg_t f = buzzdarray_get(VMI(vm)->outmsgs->queues[BUZZMSG_VSTIG_PUT],
                                       0, buzzoutmsg_t);
       /* Make a new message */
       buzzmsg_payload_t m = buzzmsg_payload_new(10);
@@ -402,9 +403,9 @@ buzzmsg_payload_t buzzoutmsg_queue_first(buzzvm_t vm) {
       /* Return message */
       return m;
    }
-   else if(!buzzdarray_isempty(vm->outmsgs->queues[BUZZMSG_VSTIG_QUERY])) {
+   else if(!buzzdarray_isempty(VMI(vm)->outmsgs->queues[BUZZMSG_VSTIG_QUERY])) {
       /* Take the first message in the queue */
-      buzzoutmsg_t f = buzzdarray_get(vm->outmsgs->queues[BUZZMSG_VSTIG_QUERY],
+      buzzoutmsg_t f = buzzdarray_get(VMI(vm)->outmsgs->queues[BUZZMSG_VSTIG_QUERY],
                                       0, buzzoutmsg_t);
       /* Make a new message */
       buzzmsg_payload_t m = buzzmsg_payload_new(10);
@@ -414,9 +415,9 @@ buzzmsg_payload_t buzzoutmsg_queue_first(buzzvm_t vm) {
       /* Return message */
       return m;
    }
-   else if(!buzzdarray_isempty(vm->outmsgs->queues[BUZZMSG_SWARM_JOIN])) {
+   else if(!buzzdarray_isempty(VMI(vm)->outmsgs->queues[BUZZMSG_SWARM_JOIN])) {
       /* Take the first message in the queue */
-      buzzoutmsg_t f = buzzdarray_get(vm->outmsgs->queues[BUZZMSG_SWARM_JOIN],
+      buzzoutmsg_t f = buzzdarray_get(VMI(vm)->outmsgs->queues[BUZZMSG_SWARM_JOIN],
                                       0, buzzoutmsg_t);
       /* Make a new message */
       buzzmsg_payload_t m = buzzmsg_payload_new(5);
@@ -425,9 +426,9 @@ buzzmsg_payload_t buzzoutmsg_queue_first(buzzvm_t vm) {
       /* Return message */
       return m;      
    }
-   else if(!buzzdarray_isempty(vm->outmsgs->queues[BUZZMSG_SWARM_LEAVE])) {
+   else if(!buzzdarray_isempty(VMI(vm)->outmsgs->queues[BUZZMSG_SWARM_LEAVE])) {
       /* Take the first message in the queue */
-      buzzoutmsg_t f = buzzdarray_get(vm->outmsgs->queues[BUZZMSG_SWARM_LEAVE],
+      buzzoutmsg_t f = buzzdarray_get(VMI(vm)->outmsgs->queues[BUZZMSG_SWARM_LEAVE],
                                       0, buzzoutmsg_t);
       /* Make a new message */
       buzzmsg_payload_t m = buzzmsg_payload_new(5);
@@ -444,43 +445,43 @@ buzzmsg_payload_t buzzoutmsg_queue_first(buzzvm_t vm) {
 /****************************************/
 
 void buzzoutmsg_queue_next(buzzvm_t vm) {
-   if(!buzzdarray_isempty(vm->outmsgs->queues[BUZZMSG_BROADCAST])) {
+   if(!buzzdarray_isempty(VMI(vm)->outmsgs->queues[BUZZMSG_BROADCAST])) {
       /* Remove the first message in the queue */
-      buzzdarray_remove(vm->outmsgs->queues[BUZZMSG_BROADCAST], 0);
+      buzzdarray_remove(VMI(vm)->outmsgs->queues[BUZZMSG_BROADCAST], 0);
    }
-   else if(!buzzdarray_isempty(vm->outmsgs->queues[BUZZMSG_SWARM_LIST])) {
+   else if(!buzzdarray_isempty(VMI(vm)->outmsgs->queues[BUZZMSG_SWARM_LIST])) {
       /* Remove the first message in the queue */
-      buzzdarray_remove(vm->outmsgs->queues[BUZZMSG_SWARM_LIST], 0);
+      buzzdarray_remove(VMI(vm)->outmsgs->queues[BUZZMSG_SWARM_LIST], 0);
    }
-   else if(!buzzdarray_isempty(vm->outmsgs->queues[BUZZMSG_VSTIG_PUT])) {
+   else if(!buzzdarray_isempty(VMI(vm)->outmsgs->queues[BUZZMSG_VSTIG_PUT])) {
       /* Take the first message in the queue */
-      buzzoutmsg_t f = buzzdarray_get(vm->outmsgs->queues[BUZZMSG_VSTIG_PUT],
+      buzzoutmsg_t f = buzzdarray_get(VMI(vm)->outmsgs->queues[BUZZMSG_VSTIG_PUT],
                                       0, buzzoutmsg_t);
       /* Remove the element in the vstig dictionary */
       buzzdict_remove(
-         *buzzdict_get(vm->outmsgs->vstig, &f->vs.id, buzzdict_t),
+         *buzzdict_get(VMI(vm)->outmsgs->vstig, &f->vs.id, buzzdict_t),
          &f->vs.key);
       /* Remove the first message in the queue */
-      buzzdarray_remove(vm->outmsgs->queues[BUZZMSG_VSTIG_PUT], 0);
+      buzzdarray_remove(VMI(vm)->outmsgs->queues[BUZZMSG_VSTIG_PUT], 0);
    }
-   else if(!buzzdarray_isempty(vm->outmsgs->queues[BUZZMSG_VSTIG_QUERY])) {
+   else if(!buzzdarray_isempty(VMI(vm)->outmsgs->queues[BUZZMSG_VSTIG_QUERY])) {
       /* Take the first message in the queue */
-      buzzoutmsg_t f = buzzdarray_get(vm->outmsgs->queues[BUZZMSG_VSTIG_QUERY],
+      buzzoutmsg_t f = buzzdarray_get(VMI(vm)->outmsgs->queues[BUZZMSG_VSTIG_QUERY],
                                       0, buzzoutmsg_t);
       /* Remove the element in the vstig dictionary */
       buzzdict_remove(
-         *buzzdict_get(vm->outmsgs->vstig, &f->vs.id, buzzdict_t),
+         *buzzdict_get(VMI(vm)->outmsgs->vstig, &f->vs.id, buzzdict_t),
          &f->vs.key);
       /* Remove the first message in the queue */
-      buzzdarray_remove(vm->outmsgs->queues[BUZZMSG_VSTIG_QUERY], 0);
+      buzzdarray_remove(VMI(vm)->outmsgs->queues[BUZZMSG_VSTIG_QUERY], 0);
    }
-   else if(!buzzdarray_isempty(vm->outmsgs->queues[BUZZMSG_SWARM_JOIN])) {
+   else if(!buzzdarray_isempty(VMI(vm)->outmsgs->queues[BUZZMSG_SWARM_JOIN])) {
       /* Remove the first message in the queue */
-      buzzdarray_remove(vm->outmsgs->queues[BUZZMSG_SWARM_JOIN], 0);
+      buzzdarray_remove(VMI(vm)->outmsgs->queues[BUZZMSG_SWARM_JOIN], 0);
    }
-   else if(!buzzdarray_isempty(vm->outmsgs->queues[BUZZMSG_SWARM_LEAVE])) {
+   else if(!buzzdarray_isempty(VMI(vm)->outmsgs->queues[BUZZMSG_SWARM_LEAVE])) {
       /* Remove the first message in the queue */
-      buzzdarray_remove(vm->outmsgs->queues[BUZZMSG_SWARM_LEAVE], 0);
+      buzzdarray_remove(VMI(vm)->outmsgs->queues[BUZZMSG_SWARM_LEAVE], 0);
    }
 }
 
@@ -502,16 +503,24 @@ void buzzoutmsg_vstig_mark(uint32_t pos, void* data, void* params) {
 
 void buzzoutmsg_gc(struct buzzvm_s* vm) {
    /* Go through all the broadcast topic strings and mark them */
-   buzzdarray_foreach(vm->outmsgs->queues[BUZZMSG_BROADCAST],
+   buzzdarray_foreach(VMI(vm)->outmsgs->queues[BUZZMSG_BROADCAST],
                       buzzoutmsg_broadcast_mark,
                       vm);
    /* Go through all the vstig keys and values and mark them */
-   buzzdarray_foreach(vm->outmsgs->queues[BUZZMSG_VSTIG_PUT],
+   buzzdarray_foreach(VMI(vm)->outmsgs->queues[BUZZMSG_VSTIG_PUT],
                       buzzoutmsg_vstig_mark,
                       vm);
-   buzzdarray_foreach(vm->outmsgs->queues[BUZZMSG_VSTIG_QUERY],
+   buzzdarray_foreach(VMI(vm)->outmsgs->queues[BUZZMSG_VSTIG_QUERY],
                       buzzoutmsg_vstig_mark,
                       vm);
+}
+
+/****************************************/
+/****************************************/
+
+uint32_t buzzoutmsg_queue_count(buzzvm_t vm, int type) {
+   if(type < 0 || type >= BUZZMSG_TYPE_COUNT) return 0;
+   return (uint32_t)buzzdarray_size(VMI(vm)->outmsgs->queues[type]);
 }
 
 /****************************************/

@@ -35,11 +35,22 @@ extern "C" {
    extern const char *buzztype_desc[];
 
    /**
+    * The floating-point type of Buzz.
+    * 32 bits by default. Define BUZZ_FLOAT64 when building Buzz and
+    * everything that uses it to get 64 bits.
+    */
+#ifdef BUZZ_FLOAT64
+   typedef double buzz_float_t;
+#else
+   typedef float buzz_float_t;
+#endif
+
+   /**
     * Nil
     */
    typedef struct {
       uint16_t type;   ///< Object type, BUZZTYPE_NIL
-      uint16_t marker; ///< Marker for garbage collection
+      uint16_t marker; ///< Used by the VM: do not change
    } buzznil_t;
 
    /**
@@ -47,17 +58,17 @@ extern "C" {
     */
    typedef struct {
       uint16_t type;   ///< Object type, BUZZTYPE_INT
-      uint16_t marker; ///< Marker for garbage collection
+      uint16_t marker; ///< Used by the VM: do not change
       int32_t  value;  ///< The value
    } buzzint_t;
 
    /**
-    * 32-bit floating-point
+    * Floating-point number
     */
    typedef struct {
-      uint16_t type;   ///< Object type, BUZZTYPE_FLOAT
-      uint16_t marker; ///< Marker for garbage collection
-      float    value;  ///< The value
+      uint16_t     type;   ///< Object type, BUZZTYPE_FLOAT
+      uint16_t     marker; ///< Used by the VM: do not change
+      buzz_float_t value;  ///< The value
    } buzzfloat_t;
 
    /**
@@ -65,20 +76,30 @@ extern "C" {
     */
    typedef struct {
       uint16_t type;   ///< Object type, BUZZTYPE_STRING
-      uint16_t marker; ///< Marker for garbage collection
+      uint16_t marker; ///< Used by the VM: do not change
       struct {
-         uint16_t sid;    ///< The string id
+         uint32_t sid;    ///< The string id
          const char* str; ///< The actual string
       } value;         ///< The value: the string and its id in the string manager
    } buzzstring_t;
 
    /**
+    * The entries of a table.
+    * Only @c size is public. Go through the entries with buzztable_foreach()
+    * (buzzutils.h), and read or change them with buzzvm_tget() and
+    * buzzvm_tput().
+    */
+   typedef struct buzztbl_s {
+      uint32_t size; ///< Number of entries
+   }* buzztbl_t;
+
+   /**
     * Table
     */
    typedef struct {
-      uint16_t   type;   ///< Object type, BUZZTYPE_TABLE
-      uint16_t   marker; ///< Marker for garbage collection
-      buzzdict_t value;  ///< The entries: a dictionary from buzzobj_t keys to buzzobj_t values
+      uint16_t  type;   ///< Object type, BUZZTYPE_TABLE
+      uint16_t  marker; ///< Used by the VM: do not change
+      buzztbl_t value;  ///< The entries; buzzdict_size(value) is the number of entries
    } buzztable_t;
 
    /**
@@ -86,12 +107,12 @@ extern "C" {
     */
    typedef struct {
       uint16_t type;   ///< Object type, BUZZTYPE_CLOSURE
-      uint16_t marker; ///< Marker for garbage collection
+      uint16_t marker; ///< Used by the VM: do not change
       struct {
-         int32_t ref;         ///< jump address or function id
-         buzzdarray_t actrec; ///< activation record
-         uint8_t isnative;    ///< 1 for native closure, 0 for c closure
-      } value;         ///< The value: the code to run and its activation record
+         int32_t ref;      ///< Jump address of a Buzz function, or id of a C function
+         uint8_t isnative; ///< 1 for a Buzz function, 0 for a C function
+         uint32_t ncaps;   ///< Used by the VM: the number of values the closure carries
+      } value;         ///< The value: the code to run
    } buzzclosure_t;
    
    /**
@@ -99,7 +120,7 @@ extern "C" {
     */
    typedef struct {
       uint16_t type;              ///< Object type, BUZZTYPE_USERDATA
-      uint16_t marker;            ///< Marker for garbage collection
+      uint16_t marker;            ///< Used by the VM: do not change
       void*    value;             ///< pointed-at resource
       void     (*destroy)(void*); ///< NULL = nothing done to `value`
       void*    (*clone)(void*);   ///< NULL = shallow copy
@@ -111,7 +132,7 @@ extern "C" {
    union buzzobj_u {
       struct {
          uint16_t type;   ///< object type
-         uint16_t marker; ///< marker for garbage collection
+         uint16_t marker; ///< used by the VM: do not change
       }              o;   ///< as a generic object
       buzznil_t      n;   ///< as nil
       buzzint_t      i;   ///< as integer
@@ -123,8 +144,16 @@ extern "C" {
    };
    /**
     * A handle to a Buzz object.
-    * Objects are normally created with buzzheap_newobj(), and the garbage
-    * collector of the VM destroys them.
+    *
+    * Strings, tables, closures and user data live in the heap of the VM, and
+    * the handle points to them. The garbage collector destroys them when
+    * nothing uses them. A C function can keep using the handles it gets until
+    * it returns, even after buzzvm_pop(); host code can until it runs the VM
+    * again.
+    *
+    * Nil and numbers are not in the heap: buzzvm_stack_at() returns a copy,
+    * valid as long as the handles above. Store the value itself, not the
+    * handle, to keep it longer.
     */
    typedef union buzzobj_u* buzzobj_t;
 
@@ -362,9 +391,7 @@ extern "C" {
  * The C pointer of a user data object.
  * The type is not checked.
  * @param OBJ The object.
- * @bug The macro uses the member @c y, which does not exist, so any code
- * that uses it does not compile. The member should be @c u.
  */
-#define buzzobj_getuserdata(OBJ) ((OBJ)->y.value)
+#define buzzobj_getuserdata(OBJ) ((OBJ)->u.value)
 
 #endif

@@ -1,4 +1,5 @@
 #include "buzzswarm.h"
+#include "buzzvm_int.h"
 #include "buzzvm.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -309,7 +310,7 @@ int buzzswarm_create(buzzvm_t vm) {
 
 int buzzswarm_id(struct buzzvm_s* vm) {
    /* Is the swarm stack empty? */
-   if(buzzdarray_isempty(vm->swarmstack)) {
+   if(buzzdarray_isempty(VMI(vm)->swarmstack)) {
       /* Yes, no swarm to push, push nil instead */
       buzzvm_pushnil(vm);
    }
@@ -323,13 +324,13 @@ int buzzswarm_id(struct buzzvm_s* vm) {
          stackpos = buzzvm_stack_at(vm, 1)->i.value;
       }
       /* Limit stackpos value to avoid out-of-bounds operations */
-      if(stackpos > buzzdarray_size(vm->swarmstack))
-         stackpos = buzzdarray_size(vm->swarmstack);
+      if(stackpos > buzzdarray_size(VMI(vm)->swarmstack))
+         stackpos = buzzdarray_size(VMI(vm)->swarmstack);
       /* Push the swarm id located at stackpos */
       buzzvm_pushi(vm,
                    buzzdarray_get(
-                      vm->swarmstack,
-                      buzzdarray_size(vm->swarmstack) - stackpos,
+                      VMI(vm)->swarmstack,
+                      buzzdarray_size(VMI(vm)->swarmstack) - stackpos,
                       uint16_t));
    }
    /* Return the value */
@@ -498,17 +499,18 @@ int buzzswarm_exec(buzzvm_t vm) {
       buzzobj_t c = buzzvm_stack_at(vm, 1);
       /* Get rid of the current call structure */
       if(buzzvm_ret0(vm) != BUZZVM_STATE_READY) return vm->state;
-      /* Save the current stack depth */
-      uint32_t stacks = buzzdarray_size(vm->stacks);
+      /* Save the current call depth */
+      uint32_t frames = VMI(vm)->nframes;
       /* Push the current swarm in the stack */
-      buzzdarray_push(vm->swarmstack, &id);
-      /* Call the closure */
+      buzzdarray_push(VMI(vm)->swarmstack, &id);
+      /*
+       * Call the closure: the nil that buzzvm_ret0() left is self, then the
+       * closure and its argument count
+       */
       buzzvm_push(vm, c);
-      int32_t numargs = 0;
-      buzzvm_pushi(vm, numargs);
-      buzzvm_calls(vm);
-      do if(buzzvm_step(vm) != BUZZVM_STATE_READY) return vm->state;
-      while(stacks < buzzdarray_size(vm->stacks));
+      buzzvm_pushi(vm, 0);
+      if(buzzvm_calls(vm) != BUZZVM_STATE_READY) return vm->state;
+      if(VMI(vm)->nframes > frames) buzzvm_run(vm, frames);
       return vm->state;
    }
    else {

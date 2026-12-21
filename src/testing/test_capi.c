@@ -177,6 +177,13 @@ static void test_globals_and_tables() {
    buzzvm_gstore(vm);
    CHECK(global(vm, "handle")->o.type == BUZZTYPE_USERDATA);
    CHECK(global(vm, "handle")->u.value == &dummy);
+   CHECK(buzzobj_getuserdata(global(vm, "handle")) == &dummy);
+   /* Two string objects with the same text are equal */
+   buzzvm_pushs(vm, buzzvm_string_register(vm, "same", 0));
+   buzzvm_pushs(vm, buzzvm_string_register(vm, "same", 0));
+   CHECK(buzzobj_eq(buzzvm_stack_at(vm, 1), buzzvm_stack_at(vm, 2)));
+   buzzvm_pop(vm);
+   buzzvm_pop(vm);
    /* A sensor table, rebuilt at every step as the ARGoS controller does */
    for(int i = 0; i < 50; ++i) {
       buzzvm_pushs(vm, buzzvm_string_register(vm, "sensor", 1));
@@ -281,7 +288,7 @@ static void test_known_bugs() {
    a = make_vm(1);
    buzzvm_pushcc(a, buzzvm_function_register(a, hook_nothing));
    buzzvm_closure_call(a, 0);
-   KNOWN_BUG("M3", a->state == BUZZVM_STATE_READY);
+   CHECK(a->state == BUZZVM_STATE_READY);
    buzzvm_destroy(&a);
 }
 

@@ -1,5 +1,4 @@
 # Cloning a table that contains itself
-#@ xfail M3 the C stack overflows
 t = { .n = 1 }
 t.me = t
 u = clone(t)

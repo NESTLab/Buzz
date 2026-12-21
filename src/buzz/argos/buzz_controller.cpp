@@ -510,7 +510,7 @@ void CBuzzController::Reset() {
               m_tBuzzVM->robot,
               m_strBytecodeFName.c_str(),
               ErrorInfo().c_str());
-      for(UInt32 i = 1; i <= buzzdarray_size(m_tBuzzVM->stacks); ++i) {
+      for(UInt32 i = 1; i <= buzzvm_call_depth(m_tBuzzVM); ++i) {
          buzzdebug_stack_dump(m_tBuzzVM, i, stdout);
       }
       return;
@@ -553,7 +553,7 @@ void CBuzzController::ControlStep() {
                  m_tBuzzVM->robot,
                  m_strBytecodeFName.c_str(),
                  ErrorInfo().c_str());
-         for(UInt32 i = 1; i <= buzzdarray_size(m_tBuzzVM->stacks); ++i) {
+         for(UInt32 i = 1; i <= buzzvm_call_depth(m_tBuzzVM); ++i) {
             buzzdebug_stack_dump(m_tBuzzVM, i, stdout);
          }
          return;
@@ -636,7 +636,7 @@ void CBuzzController::SetBytecode(const std::string& str_bc_fname,
               m_tBuzzVM->robot,
               m_strBytecodeFName.c_str(),
               ErrorInfo().c_str());
-      for(UInt32 i = 1; i <= buzzdarray_size(m_tBuzzVM->stacks); ++i) {
+      for(UInt32 i = 1; i <= buzzvm_call_depth(m_tBuzzVM); ++i) {
          buzzdebug_stack_dump(m_tBuzzVM, i, stdout);
       }
       return;
@@ -852,15 +852,15 @@ void CBuzzController::ProcessOutMsgs() {
    /* Set debug.msgqueue.broadcast */
    TablePut(tMsgQueue,
             "broadcast",
-            static_cast<SInt32>(buzzdarray_size(m_tBuzzVM->outmsgs->queues[BUZZMSG_BROADCAST])));
+            static_cast<SInt32>(buzzoutmsg_queue_count(m_tBuzzVM, BUZZMSG_BROADCAST)));
    /* Set debug.msgqueue.vstig */
    TablePut(tMsgQueue,
             "vstig",
-            static_cast<SInt32>(buzzdarray_size(m_tBuzzVM->outmsgs->queues[BUZZMSG_VSTIG_PUT])) + static_cast<SInt32>(buzzdarray_size(m_tBuzzVM->outmsgs->queues[BUZZMSG_VSTIG_QUERY])));
+            static_cast<SInt32>(buzzoutmsg_queue_count(m_tBuzzVM, BUZZMSG_VSTIG_PUT)) + static_cast<SInt32>(buzzoutmsg_queue_count(m_tBuzzVM, BUZZMSG_VSTIG_QUERY)));
    /* Set debug.msgqueue.swarm */
    TablePut(tMsgQueue,
             "swarm",
-            static_cast<SInt32>(buzzdarray_size(m_tBuzzVM->outmsgs->queues[BUZZMSG_SWARM_JOIN])) + static_cast<SInt32>(buzzdarray_size(m_tBuzzVM->outmsgs->queues[BUZZMSG_SWARM_LEAVE])));
+            static_cast<SInt32>(buzzoutmsg_queue_count(m_tBuzzVM, BUZZMSG_SWARM_JOIN)) + static_cast<SInt32>(buzzoutmsg_queue_count(m_tBuzzVM, BUZZMSG_SWARM_LEAVE)));
    /* Save table */
    buzzvm_push(m_tBuzzVM, tMsgQueue);
    buzzvm_tput(m_tBuzzVM);

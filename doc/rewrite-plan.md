@@ -471,6 +471,74 @@ Notes from M2:
 sanitizers are clean, loop and `fib` are at least 10 times faster with linear table growth, and every script in the test
 suite can be recorded and replayed with the same result.
 
+M3 goes in seven steps, each ending with all tests passing:
+
+1. New core under today's bytecode: values, heap and collector, strings, tables, frames, interpreter for the 47
+   opcodes of today, the `buzzobj_t` layer, D6, the VM bugs of section 7. Benchmark. **Done** (notes below).
+2. New `.bo` format, loader, fingerprint and bytecode check (D4); captures by reference (D1): new opcodes, compiler,
+   `--target=classic`, `bzzasm`/`bzzdeasm`; the lambda that reads an extra argument.
+3. No C between script functions: `foreach` and the others are resumed by the VM; pause and resume (D19).
+4. Errors with file, line and trace, `buzzvm_clear_error()`, `failsafe()` (D16), step length (D22), limits (D23).
+   Errors get kinds that fit: until then, division by zero and bad table keys say "type mismatch".
+5. Recording and `bzzreplay` (D17), tried on every test script.
+6. Host library (D25), `bzzsim` and ARGoS on top of it, the ARGoS fixes, library version, `bzzsim` installed.
+7. C API additions of 5.4 (typed arguments, `buzzvm_register`), test builds of ROSBuzz and BuzzKH4.
+
+Notes from M3, step 1:
+
+- **New files:** `buzzvm_int.h` (internal, not installed, not in the API documentation) and `buzztbl.c`. Rewritten:
+  `buzzvm.c`, `buzzheap.c`, `buzzstrman.c`, most of `buzztype.c`. The other modules changed where they used the
+  fields that are now private.
+- **Values and heap** as in 5.2. A heap object is a header (list link, creation number, size) followed by today's
+  `union buzzobj_u`, so `o->t.value` and the others keep working. Strings are interned with 32-bit ids; the id of
+  bytecode string *i* is still *i*. Globals are an array indexed by string id. Tables keep insertion order, with an
+  open-addressing index, and no index at all while the keys are 0..n-1. One stack of values, one of local variables,
+  one array of frames.
+- **`buzzobj_t` for C code:** heap objects are handed out directly and stay alive until the C function returns
+  (for host code, until the VM runs again). Numbers and `nil` are temporary copies with the same lifetime. A library
+  that stores a value in a C structure (stigmergy, outgoing messages) keeps a heap copy of it, which the collector
+  marks. Measured cost of the layer: a million calls of `math.abs()` take 0.24 s instead of 2.75 s, so the fallback of
+  section 8 is not needed.
+- **C API changes (D6, accepted):** `struct buzzvm_s` keeps `bcode bcode_size pc oldpc lsyms strings swarms
+  swarmmembers state error errormsg robot`. `buzzheap_t` is gone. String ids are `uint32_t` (`buzzvm_pushs()`,
+  `buzzstrman_*`). A closure object has `ncaps` instead of `actrec`. `buzzdict_foreach()` on a table does not compile;
+  `buzztable_foreach()` now goes in insertion order and allows changes to the table. New: `buzzvm_stack_size()`,
+  `buzzvm_stack_get()`, `buzzvm_stack_type()`, `buzzvm_stack_int()`, `buzzvm_stack_float()`,
+  `buzzvm_set_max_depth()`, `buzzvm_globals_foreach()`, `buzzvm_call_depth()`, `buzzoutmsg_queue_count()`, and the
+  `buzz_float_t` type (D7). `buzzobj_getuserdata()` compiles now. The ARGoS controller and its Qt state tree use only
+  these.
+- **Behavior:** integers wrap on overflow; integer division and remainder by zero are errors; `%` has the sign of the
+  divisor; shifts use the low 5 bits of the count; comparisons with NaN are false; functions can be compared for
+  equality; tables and other objects are ordered by creation, not by address; a float key with an integral value is
+  the same as the integer key; tables, closures and NaN as keys are errors; `0.0` is false (D2); more than 10,000
+  nested calls is an error. In a function called through `x.f()`, `self` is `x`; through `f()`, it is the table `f`
+  was stored in. Every value a script sees is the same from run to run.
+- **Bugs closed** (section 7): `foreach` with changes, native functions in `foreach` (they still run through C
+  until step 3, but correctly), `%`, division by zero, NaN, comparing functions, `t[{}]`, `clone` (cycles and
+  `self`), endless recursion, `buzzobj_eq()` on strings, `buzzobj_getuserdata()`, the `buzzvm_tget()` message, the
+  Qt state tree leak. Also two of M5: the double `onconflict` (the handlers are no longer freed by hand) and the
+  conflict leak (the copy of the losing entry was never freed). 14 tests lost their `xfail` line. `fuzz/messages` passes too (20,000 damaged messages, five seeds): decoding now checks bounds
+  and depth. The rest of the M5 message work stays.
+- **Debugger:** `buzzdebug_backtrace()` reads the frames (it showed the same place at every level), and
+  `buzzdebug_stack_dump()` no longer leaks.
+- **Speed** (Release builds, best of 3, on this 2016 laptop):
+
+  | Benchmark | Before | Now | |
+  |---|---|---|---|
+  | `fib` | 0.336 s | 0.024 s | 14x |
+  | `loop` | 1.501 s | 0.100 s | 15x |
+  | `swarm` | 1.928 s | 0.281 s | 6.9x |
+  | `table` | 1.144 s | 0.007 s | 165x |
+  | `vectors` | 0.145 s | 0.021 s | 6.9x |
+
+  Table growth is linear: 1.28 million entries take 0.37 s. The whole test suite (Debug build) takes 27 s instead of
+  245 s.
+- **Checks:** all tests pass, also with the sanitizers. Every script of the repository, compiled once and run on the
+  old and the new VM, prints the same, except the 14 fixed bugs, runtime errors that now have a message instead of
+  "(no message)", `testtable` (insertion order instead of hash order), and `shape_buzz`, which no longer times out.
+  ARGoS: 30 foot-bots for 300 steps with neighbors, stigmergy, swarms and listeners, without errors. With a broadcast
+  at every step, stigmergy messages never leave the queue; that is the old queue order, for M5.
+
 ### M4. Libraries and language, part 2 (about 2,500 lines)
 
 - [ ] `for ... in`, string `+` and `format`, rest parameters, `error`/`assert`/`pcall`.

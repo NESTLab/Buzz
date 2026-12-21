@@ -1,4 +1,5 @@
 #include "buzzutils.h"
+#include "buzzvm_int.h"
 
 /****************************************/
 /****************************************/
@@ -177,29 +178,26 @@ void buzztable_sset_str(buzzvm_t    t_vm,
 /****************************************/
 /****************************************/
 
-struct buzztable_foreach_params {
-   buzzvm_t                vm;
-   buzztable_foreach_entry fn;
-   void*                   params;
-};
-
-void buzztable_foreach_entry_trampoline(const void* pt_key,
-                                        void* pt_val,
-                                        void* pt_params) {
-   struct buzztable_foreach_params* p = pt_params;
-   p->fn(p->vm, *(buzzobj_t*)pt_key, *(buzzobj_t*)pt_val, p->params);
-}
-
 void buzztable_foreach(buzzvm_t                t_vm,
                        buzzobj_t               t_table,
                        buzztable_foreach_entry t_fn,
                        void*                   pt_params) {
-   struct buzztable_foreach_params p = {
-      .vm = t_vm,
-      .fn = t_fn,
-      .params = pt_params
-   };
-   buzzdict_foreach(t_table->t.value, buzztable_foreach_entry_trampoline, &p);
+   /* Entries present at the start, in order; removed ones are skipped */
+   buzztbl_int_t* t = buzztbl_int(t_table);
+   uint32_t mark[2];
+   buzzvm_tmp_enter(t_vm, mark);
+   buzzheap_pin(t_vm, t_table);
+   uint32_t end = buzztbl_iter_begin(t);
+   for(uint32_t i = 0; i < end && i < t->nslots; ++i) {
+      buzztbl_entry_t e = t->entries[i];
+      if(e.key.type == BUZZTYPE_NIL) continue;
+      uint32_t emark[2];
+      buzzvm_tmp_enter(t_vm, emark);
+      t_fn(t_vm, buzzvm_val2obj(t_vm, e.key), buzzvm_val2obj(t_vm, e.value), pt_params);
+      buzzvm_tmp_leave(t_vm, emark);
+   }
+   buzztbl_iter_end(t);
+   buzzvm_tmp_leave(t_vm, mark);
 }
 
 /****************************************/

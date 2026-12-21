@@ -19,35 +19,13 @@ extern "C" {
    struct buzzvm_s;
 
    /**
-    * The state of the object heap
-    */
-   struct buzzheap_s {
-      /** The list of all objects */
-      buzzdarray_t objs;
-      /** The maximum number of vars after which GC is triggered */
-      uint32_t max_objs;
-      /** Current marker for garbage collection */
-      uint16_t marker;
-   };
-   /**
-    * A handle to a heap.
-    */
-   typedef struct buzzheap_s* buzzheap_t;
-
-   /**
-    * Creates a new heap.
-    * @return The state of a new heap.
-    */
-   buzzheap_t buzzheap_new();
-
-   /**
-    * Destroys a heap.
-    * @param h A pointer to the heap.
-    */
-   void buzzheap_destroy(buzzheap_t* h);
-
-   /**
-    * Creates a new Buzz object.
+    * Creates a new Buzz object in the heap of the VM.
+    * The collector frees it when nothing uses it. A C function can use it
+    * until it returns, host code until it runs the VM again; to keep it
+    * longer, store it in a global variable or a table.
+    * A new table is empty. For a string, set @c s.value.sid to an id from
+    * buzzvm_string_register() and @c s.value.str to the string; buzzvm_pushs()
+    * is simpler.
     * @param vm The Buzz VM.
     * @param type The object type.
     * @return The new object.
@@ -56,11 +34,14 @@ extern "C" {
                              uint16_t type);
 
    /**
-    * Internally used to clone a Buzz object.
-    * The clone is added to the heap. Tables are cloned deeply: their keys
-    * and values are cloned too. A closure gets a copy of the activation
-    * record that holds the same objects. User data is copied with its
-    * @c clone function, or shallowly if that function is NULL.
+    * Clones a Buzz object.
+    * The clone is added to the heap. Tables are cloned deeply: their values
+    * are cloned too, and a table that appears several times, or contains
+    * itself, is cloned once. A closure gets the same code and values; if its
+    * @c self is a table being cloned, it gets the clone. User data is copied
+    * with its @c clone function, or shallowly if that function is NULL.
+    * Strings are not copied: the same string is returned. Nil and numbers
+    * become objects that last as long as heap objects.
     * @param vm The Buzz VM.
     * @param o The Buzz object to clone.
     * @return The cloned object.
@@ -69,18 +50,21 @@ extern "C" {
                                    const buzzobj_t o);
 
    /**
-    * Performs garbage collection, if necessary.
-    * Internally uses a simple mark-and-sweep algorithm.
+    * Performs garbage collection, if enough memory was allocated since the
+    * last one.
+    * The VM calls it between instructions; library code does not need to.
+    * It uses a mark-and-sweep algorithm.
     * @param vm The Buzz VM.
     */
    void buzzheap_gc(struct buzzvm_s* vm);
 
    /**
     * Marks an object, and every object it refers to, as in use.
-    * Used by the garbage collector. The marked objects are the keys and
-    * values of a table and the activation record of a closure; the string
-    * of a string object is marked in the string manager. Objects that
-    * already carry the current marker are skipped, so cycles are safe.
+    * Used by the garbage collector, while it marks: code that keeps objects
+    * in structures of its own calls it from the marking functions of the
+    * VM. The marked objects are the keys and values of a table and the
+    * values of a closure. Objects already marked are skipped, so cycles are
+    * safe. Copies of nil and numbers are ignored.
     * @param o The object.
     * @param vm The Buzz VM.
     */

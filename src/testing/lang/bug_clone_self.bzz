@@ -1,5 +1,4 @@
 # Methods of a cloned table work on the clone
-#@ xfail M3 they work on the original
 t = { .n = 1, .get = function() { return self.n } }
 u = clone(t)
 u.n = 99

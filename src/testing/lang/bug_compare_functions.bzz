@@ -1,12 +1,13 @@
-# Functions can be compared
-#@ xfail M3 the VM aborts
+# Functions can be compared for equality, but not ordered
 f = function() { return 1 }
 g = function() { return 2 }
 if(f == g) log("wrong") else log("different")
 if(f == f) log("same")
 if(f == "a") log("wrong") else log("different")
 if(f != nil) log("not nil")
+log(f < f)
 #> different
 #> same
 #> different
 #> not nil
+#> /ERROR .*compare closure and closure/

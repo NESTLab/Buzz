@@ -47,7 +47,8 @@ void CBuzzQTStateTreeItem::AddChild(CBuzzQTStateTreeItem* pc_child) {
 /****************************************/
 
 void CBuzzQTStateTreeItem::RemoveChild(CBuzzQTStateTreeItem* pc_child) {
-   m_listChildren.removeOne(pc_child);
+   if(m_listChildren.removeOne(pc_child))
+      delete pc_child;
 }
 
 /****************************************/

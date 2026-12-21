@@ -1,5 +1,4 @@
 # Emptying a table while visiting it
-#@ xfail M3 some elements stay
 t = {}
 i = 0
 while(i < 30) { t[i] = i i = i + 1 }

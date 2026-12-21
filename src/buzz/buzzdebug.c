@@ -1,5 +1,6 @@
 #include "buzzdebug.h"
 #include "buzzasm.h"
+#include "buzzvm_int.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -576,22 +577,31 @@ buzzvm_state buzzdebug_closure_call(buzzvm_t vm,
          vm->state = BUZZVM_STATE_READY;
       else return vm->state;
    }
-   /* Insert the self table */
-   buzzdarray_insert(vm->stack, buzzdarray_size(vm->stack) - argc - 1, buzzobj_new(BUZZTYPE_NIL));
+   buzzvm_int_t* v = VMI(vm);
+   if(v->sp - v->frames[v->nframes - 1].sbase < argc + 1) {
+      buzzvm_seterror(vm, BUZZVM_ERROR_STACK, "closure call with %u arguments, but the stack has fewer values", argc);
+      return vm->state;
+   }
+   /* Insert the self table (nil) under the closure */
+   buzzvm_pushnil(vm);
+   memmove(v->stack + v->sp - argc - 1,
+           v->stack + v->sp - argc - 2,
+           (argc + 1) * sizeof(buzzval_t));
+   v->stack[v->sp - argc - 2] = buzzval_nil();
    /* Push the argument count */
    buzzvm_pushi(vm, argc);
-   /* Save the current stack depth */
-   uint32_t stacks = buzzdarray_size(vm->stacks);
-   /* Call the closure and keep stepping until
-    * the stack count is back to the saved value */
-   buzzvm_callc(vm);
-   do {
-      if(buzzdebug_breakpoint_exists(dbg, vm->pc))
+   /* Save the current call depth */
+   uint32_t frames = v->nframes;
+   /* Call the closure and keep stepping until it returns */
+   if(buzzvm_callc(vm) != BUZZVM_STATE_READY) return vm->state;
+   while(v->nframes > frames) {
+      if(buzzdebug_breakpoint_exists(dbg, vm->pc)) {
          vm->state = BUZZVM_STATE_STOPPED;
+         return vm->state;
+      }
       if(buzzvm_step(vm) != BUZZVM_STATE_READY)
          return vm->state;
    }
-   while(stacks < buzzdarray_size(vm->stacks));
    return vm->state;
 }
 
@@ -616,11 +626,15 @@ buzzvm_state buzzdebug_function_call(buzzvm_t vm,
    /* Make sure it's a closure */
    buzzvm_type_assert(vm, 1, BUZZTYPE_CLOSURE);
    /* Move closure before arguments */
+   buzzvm_int_t* v = VMI(vm);
    if(argc > 0) {
-      buzzdarray_insert(vm->stack,
-                        buzzdarray_size(vm->stack) - argc - 1,
-                        buzzvm_stack_at(vm, 1));
-      buzzvm_pop(vm);
+      if(v->sp - v->frames[v->nframes - 1].sbase < argc + 1) {
+         buzzvm_seterror(vm, BUZZVM_ERROR_STACK, "function call with %u arguments, but the stack has fewer values", argc);
+         return vm->state;
+      }
+      buzzval_t c = v->stack[v->sp - 1];
+      memmove(v->stack + v->sp - argc, v->stack + v->sp - argc - 1, argc * sizeof(buzzval_t));
+      v->stack[v->sp - argc - 1] = c;
    }
    /* Call the closure */
    return buzzdebug_closure_call(vm, argc, dbg);
@@ -629,88 +643,92 @@ buzzvm_state buzzdebug_function_call(buzzvm_t vm,
 /****************************************/
 /****************************************/
 
-static void buzzdebug_print_obj(FILE* stream,
-                                buzzobj_t o,
-                                buzzvm_t vm);
-
-struct buzzdebug_print_table_params_s {
-   FILE* stream;
-   buzzvm_t vm;
-};
-
-static void buzzdebug_print_table_elem(const void* key,
-                                       void* data,
-                                       void* params) {
-   struct buzzdebug_print_table_params_s* p =
-      (struct buzzdebug_print_table_params_s*)params;
-   fprintf(p->stream, "\t\t\t");
-   buzzdebug_print_obj(p->stream, *(buzzobj_t*)key, p->vm);
-   fprintf(p->stream, " -> ");
-   buzzdebug_print_obj(p->stream, *(buzzobj_t*)data, p->vm);
-   fprintf(p->stream, "\n");
-}
+static void buzzdebug_print_val(FILE* stream,
+                                buzzval_t x,
+                                buzzvm_t vm,
+                                uint32_t depth);
 
 static void buzzdebug_print_table(FILE* stream,
-                                  buzzdict_t t,
-                                  buzzvm_t vm) {
-   fprintf(stream, "[table] %" PRIu32 " elements\n", buzzdict_size(t));
-   struct buzzdebug_print_table_params_s params = {
-      .stream = stream,
-      .vm = vm
-   };
-   buzzdict_foreach(t, buzzdebug_print_table_elem, &params);
+                                  buzzobj_t o,
+                                  buzzvm_t vm,
+                                  uint32_t depth) {
+   buzztbl_int_t* t = buzztbl_int(o);
+   fprintf(stream, "[table] %" PRIu32 " elements\n", t->pub.size);
+   /* Tables in tables, cycles included, are printed down to a fixed depth */
+   if(depth >= 8) {
+      fprintf(stream, "\t\t\t...\n");
+      return;
+   }
+   for(uint32_t i = 0; i < t->nslots; ++i) {
+      if(t->entries[i].key.type == BUZZTYPE_NIL) continue;
+      fprintf(stream, "\t\t\t");
+      buzzdebug_print_val(stream, t->entries[i].key, vm, depth + 1);
+      fprintf(stream, " -> ");
+      buzzdebug_print_val(stream, t->entries[i].value, vm, depth + 1);
+      fprintf(stream, "\n");
+   }
 }
 
-void buzzdebug_print_obj(FILE* stream,
-                         buzzobj_t o,
-                         buzzvm_t vm) {
-   switch(o->o.type) {
+static void buzzdebug_print_val(FILE* stream,
+                                buzzval_t x,
+                                buzzvm_t vm,
+                                uint32_t depth) {
+   switch(x.type) {
       case BUZZTYPE_NIL:
          fprintf(stream, "[nil]");
          break;
       case BUZZTYPE_INT:
-         fprintf(stream, "[int] %d", o->i.value);
+         fprintf(stream, "[int] %d", x.u.i);
          break;
       case BUZZTYPE_FLOAT:
-         fprintf(stream, "[float] %f", o->f.value);
+         fprintf(stream, "[float] %f", (double)x.u.f);
          break;
       case BUZZTYPE_TABLE:
-         buzzdebug_print_table(stream, o->t.value, vm);
+         buzzdebug_print_table(stream, x.u.o, vm, depth);
          break;
       case BUZZTYPE_CLOSURE:
-         if(o->c.value.isnative)
-            fprintf(stream, "[n-closure] %d", o->c.value.ref);
+         if(x.u.o->c.value.isnative)
+            fprintf(stream, "[n-closure] %d", x.u.o->c.value.ref);
          else
-            fprintf(stream, "[c-closure] %d", o->c.value.ref);
+            fprintf(stream, "[c-closure] %d", x.u.o->c.value.ref);
          break;
       case BUZZTYPE_STRING:
-         fprintf(stream, "[string] %d:'%s'", o->s.value.sid, o->s.value.str);
+         fprintf(stream, "[string] %" PRIu32 ":'%s'", x.u.o->s.value.sid, x.u.o->s.value.str);
+         break;
+      case BUZZTYPE_USERDATA:
+         fprintf(stream, "[userdata]");
          break;
       default:
-         fprintf(stream, "[TODO] type = %d", o->o.type);
+         fprintf(stream, "[TODO] type = %" PRIu32, x.type);
    }
 }
 
 void buzzdebug_stack_dump(buzzvm_t vm,
                           uint32_t idx,
                           FILE* stream) {
-   int64_t i;
-   buzzdarray_t s = buzzdarray_get(vm->stacks, vm->stacks->size - idx, buzzdarray_t);
+   buzzvm_int_t* v = VMI(vm);
    char* curinstr = NULL;
-   if(!buzz_instruction_deasm(vm->bcode, vm->oldpc, &curinstr)) curinstr = "deasm error";
+   if(!buzz_instruction_deasm(vm->bcode, vm->oldpc, &curinstr)) curinstr = NULL;
    char* nextinstr = NULL;
-   if(!buzz_instruction_deasm(vm->bcode, vm->pc, &nextinstr)) nextinstr = "deasm error";
+   if(!buzz_instruction_deasm(vm->bcode, vm->pc, &nextinstr)) nextinstr = NULL;
    fprintf(stream, "============================================================\n");
    fprintf(stream, "state: %s\terror: %d\n", buzzvm_state_desc[vm->state], vm->error);
    fprintf(stream, "code size: %u\toldpc: %d\tpc: %d\n", vm->bcode_size, vm->oldpc, vm->pc);
-   fprintf(stream, "stacks: %" PRIu64 "\tcur: %u\n", buzzdarray_size(vm->stacks), idx);
-   fprintf(stream, "cur instr: %s\n", curinstr);
-   fprintf(stream, "next instr: %s\n", nextinstr);
-   for(i = buzzdarray_size(s)-1; i >= 0; --i) {
-      fprintf(stream, "\t%" PRIu64 "\t", i);
-      buzzobj_t o = buzzdarray_get(s, i, buzzobj_t);
-      buzzdebug_print_obj(stream, o, vm);
-      fprintf(stream, "\n");
+   fprintf(stream, "stacks: %" PRIu32 "\tcur: %u\n", v->nframes, idx);
+   fprintf(stream, "cur instr: %s\n", curinstr ? curinstr : "deasm error");
+   fprintf(stream, "next instr: %s\n", nextinstr ? nextinstr : "deasm error");
+   free(curinstr);
+   free(nextinstr);
+   if(idx >= 1 && idx <= v->nframes) {
+      /* The operands of a call go from its base to the base of the next call */
+      uint32_t f = v->nframes - idx;
+      uint32_t base = v->frames[f].sbase;
+      uint32_t top = (f + 1 < v->nframes) ? v->frames[f + 1].sbase : v->sp;
+      for(int64_t i = (int64_t)top - 1; i >= (int64_t)base; --i) {
+         fprintf(stream, "\t%" PRId64 "\t", i - (int64_t)base);
+         buzzdebug_print_val(stream, v->stack[i], vm, 0);
+         fprintf(stream, "\n");
+      }
    }
    fprintf(stream, "============================================================\n\n");
 }
@@ -736,27 +754,17 @@ void buzzdebug_backtrace_entry(uint32_t idx,
 void buzzdebug_backtrace(buzzvm_t vm,
                          buzzdebug_t dbg,
                          FILE* stream) {
-   /* Make sure there's at least one stack present */
-   if(buzzdarray_isempty(vm->stacks)) {
-      fprintf(stream, "<no backtrace>\n");
-      return;
-   }
-   /* If we're here, it's because there's at least one stack active */
-   /* The top stack corresponds to the current pc */
+   buzzvm_int_t* v = VMI(vm);
+   /* The current call is at the current pc */
    buzzdebug_backtrace_entry(1, dbg, vm->pc, stream);
-   /* Go through the stacks beneath */
-   /* For the stacks beneath, the return pc is at the stack top */
-   /* The effective pc is that of the call instruction */
-   for(int64_t i = buzzdarray_size(vm->stacks) - 2; i >=0; --i) {
-      /* Get the return value */
-      int32_t pc = buzzvm_stack_at(vm, 1)->i.value;
-      /* Calculate the actual pc */
-      pc -= 1;
-      /* Handle the backtrace entry */
-      buzzdebug_backtrace_entry(buzzdarray_size(vm->stacks) - i,
-                                dbg,
-                                pc,
-                                stream);
+   /*
+    * Each call beneath is at its call instruction, the one before the
+    * return address of the call above it
+    */
+   uint32_t n = 2;
+   for(int64_t i = (int64_t)v->nframes - 1; i >= 1; --i) {
+      if(v->frames[i].retpc <= 0) continue;
+      buzzdebug_backtrace_entry(n++, dbg, (uint32_t)(v->frames[i].retpc - 1), stream);
    }
 }
 
@@ -768,15 +776,14 @@ struct buzzdebug_gsyms_dump_params_s {
    FILE* stream;
 };
 
-static void buzzdebug_gsyms_dump_funp(const void* key,
-                                      void* data,
+static void buzzdebug_gsyms_dump_funp(buzzvm_t vm,
+                                      const char* name,
+                                      buzzobj_t value,
                                       void* params) {
    struct buzzdebug_gsyms_dump_params_s* p = params;
-   // They key is always a string sid
-   fprintf(p->stream, "[%s] -> ",
-           buzzstrman_get(p->vm->strings, *(uint16_t*)key));
-   // The value can be any object
-   buzzdebug_print_obj(p->stream, *(buzzobj_t*)data, p->vm);
+   fprintf(p->stream, "[%s] -> ", name);
+   /* The value can be any object */
+   buzzdebug_print_val(p->stream, buzzvm_obj2val(vm, value), vm, 0);
    fprintf(p->stream, "\n");
 }
 
@@ -786,7 +793,7 @@ void buzzdebug_gsyms_dump(buzzvm_t vm,
       .vm = vm,
       .stream = stream
    };
-   buzzdict_foreach(vm->gsyms, buzzdebug_gsyms_dump_funp, &p);
+   buzzvm_globals_foreach(vm, buzzdebug_gsyms_dump_funp, &p);
 }
 
 /****************************************/

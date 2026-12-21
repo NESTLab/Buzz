@@ -50,6 +50,14 @@ extern "C" {
    extern uint32_t buzzoutmsg_queue_size(struct buzzvm_s* vm);
 
    /**
+    * Returns the number of messages of a type in the output queue.
+    * @param vm The VM data.
+    * @param type The type of message, one of the BUZZMSG_* values.
+    * @return The number of messages of that type.
+    */
+   extern uint32_t buzzoutmsg_queue_count(struct buzzvm_s* vm, int type);
+
+   /**
     * Appends a new broadcast message.
     * @param vm The Buzz VM.
     * @param topic The topic on which to send (a string object)

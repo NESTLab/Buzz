@@ -1,5 +1,4 @@
 # A table cannot be a key: that is an error, not a crash
-#@ xfail M3 the VM crashes
 t = {}
 x = t[{}]
 #> /ERROR .*key/

@@ -60,8 +60,7 @@ public:
    void AddChild(CBuzzQTStateTreeItem* pc_child);
 
    /**
-    * Removes a child from the list.
-    * The child is not deleted.
+    * Removes a child from the list and deletes it.
     * @param pc_child The child.
     */
    void RemoveChild(CBuzzQTStateTreeItem* pc_child);

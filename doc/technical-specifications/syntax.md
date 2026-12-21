@@ -133,8 +133,17 @@ From the loosest to the tightest:
 | `!`                            | prefix                | bitwise not                                       |
 | `.` `[]` `()`                  | postfix               | member, index, call                               |
 
-Comparisons, `and`, `or` and `not` give the integer 1 for true and 0 for false. A value is false if it is `nil` or the
-integer 0. A comparison is a value like any other: `x = a == b` is fine.
+Comparisons, `and`, `or` and `not` give the integer 1 for true and 0 for false. A value is false if it is `nil`, the
+integer 0 or the float 0.0. A comparison is a value like any other: `x = a == b` is fine.
+
+Integers have 32 bits and wrap around on overflow: `2147483647 + 1` is -2147483648. `/` and `%` of two integers give
+integers, and dividing an integer by zero is an error; with a float, the result follows the float rules (infinity or
+NaN). The result of `%` has the sign of the divisor: `-5 % 3` is 1. `<<` and `>>` use the low 5 bits of the count, and
+`>>` keeps the sign. A comparison with NaN is false, except `!=`.
+
+`==` and `!=` work on any two values; two functions are equal when they are the same function with the same captured
+values. `<` and the other orderings work on numbers and strings, and on two tables, which are ordered by creation.
+Ordering two functions is an error.
 
 `a ?? b` keeps every value of `a` that is not `nil`, 0 included, and computes `b` only when it needs it. `t.n ?? 1 + 2` is
 `t.n ?? (1 + 2)`, and `t.n ?? 0 > 1` is `(t.n ?? 0) > 1`.

@@ -1,5 +1,4 @@
 # foreach with a C function as callback
-#@ xfail M3 the code after foreach starts too early, once per element
 t = {}
 i = 0
 while(i < 10) { t[i] = i i = i + 1 }

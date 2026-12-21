@@ -168,7 +168,10 @@ extern "C" {
                                           buzzdarray_t syms);
 
    /**
-    * VM data
+    * VM data.
+    * Only these fields are public; the rest of the state of the VM is
+    * private. Treat all of them as read-only, except @c state, which host
+    * code may set from BUZZVM_STATE_DONE back to BUZZVM_STATE_READY.
     */
    struct buzzvm_s {
       /** Bytecode content */
@@ -177,40 +180,20 @@ extern "C" {
       uint32_t bcode_size;
       /** Program counter */
       int32_t pc;
-      /** Old program counter (for error reporting) */
+      /** Position of the instruction that ran last: where an error happened */
       int32_t oldpc;
-      /** Current stack content */
-      buzzdarray_t stack;
-      /** Stack list */
-      buzzdarray_t stacks;
-      /** Current local variable table */
+      /**
+       * Local variables of the current function. Only the size of
+       * @c lsyms->syms is meaningful: it is the number of arguments + 1. Use
+       * buzzvm_lnum() and buzzvm_lload().
+       */
       buzzvm_lsyms_t lsyms;
-      /** Local variable table list */
-      buzzdarray_t lsymts;
-      /** Global symbols */
-      buzzdict_t gsyms;
       /** Strings */
       buzzstrman_t strings;
-      /** Heap content */
-      buzzheap_t heap;
-      /** Registered functions */
-      buzzdarray_t flist;
       /** List of known swarms */
       buzzdict_t swarms;
-      /** Stack of the ids of the swarms whose closures are running */
-      buzzdarray_t swarmstack;
       /** Swarm members */
       buzzswarm_members_t swarmmembers;
-      /** Counter for swarm membership broadcasting */
-      uint16_t swarmbroadcast;
-      /** Input message FIFO */
-      buzzinmsg_queue_t inmsgs;
-      /** Output message FIFO */
-      buzzoutmsg_queue_t outmsgs;
-      /** Virtual stigmergy maps */
-      buzzdict_t vstigs;
-      /** Neighbor value listeners */
-      buzzdict_t listeners;
       /** Current VM state */
       buzzvm_state state;
       /** Current VM error */
@@ -219,10 +202,6 @@ extern "C" {
       char* errormsg;
       /** Robot id */
       uint16_t robot;
-      /** Random number generator state */
-      int32_t* rngstate;
-      /** Random number generator index */
-      uint32_t rngidx;
    };
    /**
     * A handle to a VM.
@@ -279,7 +258,8 @@ extern "C" {
     * @param vm The VM data.
     * @param bcode_size The size (in bytes) of the bytecode.
     * @param bcode The bytecode buffer.
-    * @return 0 if everything OK, a non-zero value in case of error
+    * @return The VM state: BUZZVM_STATE_READY if everything went well,
+    * BUZZVM_STATE_ERROR otherwise.
     */
    extern int buzzvm_set_bcode(buzzvm_t vm,
                                const uint8_t* bcode,
@@ -312,33 +292,36 @@ extern "C" {
    extern buzzvm_state buzzvm_execute_script(buzzvm_t vm);
 
    /**
-    * Calls a Buzz closure.
+    * Calls a closure and runs it until it returns.
     * It expects the stack to be as follows:
     * #1   argN
     * #2   argN-1
     * ...
     * \#N   arg1
     * \#N+1 closure
-    * This function pops all arguments.
+    * This function pops the closure and the arguments, and pushes the return
+    * value (nil if the function returns none). Inside the function, self is
+    * the table the closure was stored in, or nil.
     * @param vm The VM data.
     * @param argc The number of arguments.
-    * @return 0 if everything OK, a non-zero value in case of error
+    * @return The VM state: BUZZVM_STATE_READY if the call succeeded.
     */
    extern buzzvm_state buzzvm_closure_call(buzzvm_t vm,
                                            uint32_t argc);
 
    /**
-    * Calls a function defined in Buzz.
+    * Calls a global function and runs it until it returns.
     * It expects the stack to be as follows:
     * #1 argN
     * #2 argN-1
     * ...
     * \#N arg1
-    * This function pops all arguments.
+    * This function pops the arguments and pushes the return value (nil if
+    * the function returns none).
     * @param vm The VM data.
-    * @param fname The function name.
+    * @param fname The name of the global variable that holds the function.
     * @param argc The number of arguments.
-    * @return 0 if everything OK, a non-zero value in case of error
+    * @return The VM state: BUZZVM_STATE_READY if the call succeeded.
     */
    extern buzzvm_state buzzvm_function_call(buzzvm_t vm,
                                             const char* fname,
@@ -362,11 +345,12 @@ extern "C" {
     * ...
     * #1+N Closure arg1
     * #2+N The closure
-    * #3+N The self table (popped and not used)
-    * This function pushes a new stack and a new local variable table filled with the
-    * activation record entries and the closure arguments. In addition, it leaves the stack
-    * beneath as follows:
-    * #1 An integer for the return address
+    * #3+N The self table, or nil
+    * This function pops all of them. Inside the function, self is the self
+    * table if it is not nil, otherwise the table the closure was stored in.
+    * A C closure runs at once and leaves its return value on the stack. A
+    * Buzz closure only starts: the VM runs it at the next buzzvm_step(), and
+    * its return value is on the stack once it returns.
     * @param vm The VM data.
     * @param isswrm 0 for a normal closure, 1 for a swarm closure
     * @return The VM state.
@@ -445,7 +429,7 @@ extern "C" {
     * @param strid The string id.
     * @return The VM state.
     */
-   extern buzzvm_state buzzvm_pushs(buzzvm_t vm, uint16_t strid);
+   extern buzzvm_state buzzvm_pushs(buzzvm_t vm, uint32_t strid);
 
    /**
     * Pushes a lambda native closure on the stack.
@@ -780,6 +764,79 @@ extern "C" {
     */
    extern buzzvm_state buzzvm_lremove(buzzvm_t vm, uint32_t num);
 
+   /**
+    * Returns the number of values on the stack of the current function.
+    * @param vm The VM data.
+    * @return The number of values.
+    */
+   extern int64_t buzzvm_stack_size(buzzvm_t vm);
+
+   /**
+    * Returns the value at the given stack position.
+    * A string, table, closure or user data is the object itself. Nil and
+    * numbers are copies: see buzzobj_t for how long they are valid.
+    * The position is not checked.
+    * @param vm The VM data.
+    * @param idx The stack index, where 1 is the stack top and >1 goes down the stack.
+    * @return The value.
+    */
+   extern buzzobj_t buzzvm_stack_get(buzzvm_t vm, int64_t idx);
+
+   /**
+    * Returns the type of the value at the given stack position.
+    * The position is not checked.
+    * @param vm The VM data.
+    * @param idx The stack index, where 1 is the stack top and >1 goes down the stack.
+    * @return The type, one of BUZZTYPE_*.
+    */
+   extern uint16_t buzzvm_stack_type(buzzvm_t vm, int64_t idx);
+
+   /**
+    * Returns the number at the given stack position as an integer.
+    * A float is truncated. The type and the position are not checked.
+    * @param vm The VM data.
+    * @param idx The stack index, where 1 is the stack top and >1 goes down the stack.
+    * @return The value.
+    */
+   extern int32_t buzzvm_stack_int(buzzvm_t vm, int64_t idx);
+
+   /**
+    * Returns the number at the given stack position as a float.
+    * The type and the position are not checked.
+    * @param vm The VM data.
+    * @param idx The stack index, where 1 is the stack top and >1 goes down the stack.
+    * @return The value.
+    */
+   extern buzz_float_t buzzvm_stack_float(buzzvm_t vm, int64_t idx);
+
+   /**
+    * Sets how many calls can be nested before the script stops with an
+    * error. The default is 10000.
+    * @param vm The VM data.
+    * @param depth The maximum depth.
+    */
+   extern void buzzvm_set_max_depth(buzzvm_t vm, uint32_t depth);
+
+   /**
+    * Returns the number of active calls.
+    * The global code counts as one call, so the count is at least 1.
+    * buzzdebug_stack_dump() takes indices from 1 to this number.
+    * @param vm The VM data.
+    * @return The number of active calls.
+    */
+   extern uint32_t buzzvm_call_depth(buzzvm_t vm);
+
+   /**
+    * Calls a function for each global variable, in the order of the ids of
+    * their names.
+    * @param vm The VM data.
+    * @param fun The function: it gets the VM, the name, the value and @p param.
+    * @param param Passed to @p fun.
+    */
+   extern void buzzvm_globals_foreach(buzzvm_t vm,
+                                      void (*fun)(buzzvm_t vm, const char* name, buzzobj_t value, void* param),
+                                      void* param);
+
 
 #ifdef __cplusplus
 }
@@ -812,12 +869,12 @@ extern "C" {
  * @param tpe The type to check
  */
 #define buzzvm_type_assert(vm, idx, tpe)                                \
-   if(buzzvm_stack_at((vm), (idx))->o.type != tpe) {                    \
+   if(buzzvm_stack_type((vm), (idx)) != tpe) {                          \
       buzzvm_seterror((vm),                                             \
                       BUZZVM_ERROR_TYPE,                                \
                       "expected %s, got %s",                            \
                       buzztype_desc[tpe],                               \
-                      buzztype_desc[buzzvm_stack_at((vm), (idx))->o.type] \
+                      buzztype_desc[buzzvm_stack_type((vm), (idx))]     \
          );                                                             \
       return (vm)->state;                                               \
    }
@@ -831,30 +888,30 @@ extern "C" {
  * @param idx The stack index, where 1 is the stack top and >1 goes down the stack.
  */
 #define buzzvm_type_assert_number(vm, idx)                              \
-   if(buzzvm_stack_at((vm), (idx))->o.type != BUZZTYPE_INT &&           \
-      buzzvm_stack_at((vm), (idx))->o.type != BUZZTYPE_FLOAT) {         \
+   if(buzzvm_stack_type((vm), (idx)) != BUZZTYPE_INT &&                 \
+      buzzvm_stack_type((vm), (idx)) != BUZZTYPE_FLOAT) {               \
       buzzvm_seterror((vm),                                             \
                       BUZZVM_ERROR_TYPE,                                \
                       "expected int or float, got %s",                  \
-                      buzztype_desc[buzzvm_stack_at((vm), (idx))->o.type] \
+                      buzztype_desc[buzzvm_stack_type((vm), (idx))]     \
          );                                                             \
       return (vm)->state;                                               \
    }
 
 /**
- * Returns the size of the stack.
- * The most recently pushed element in the stack is at top - 1.
+ * Returns the number of values on the stack of the current function.
  * @param vm The VM data.
  */
-#define buzzvm_stack_top(vm) buzzdarray_size((vm)->stack)
+#define buzzvm_stack_top(vm) buzzvm_stack_size(vm)
 
 /**
  * Returns the stack element at the passed index.
- * Does not perform any check on the validity of the index.
+ * Does not perform any check on the validity of the index. Nil and numbers
+ * are copies: see buzzobj_t.
  * @param vm The VM data.
  * @param idx The stack index, where 1 is the stack top and >1 goes down the stack.
  */
-#define buzzvm_stack_at(vm, idx) buzzdarray_get((vm)->stack, (buzzvm_stack_top(vm) - (idx)), buzzobj_t)
+#define buzzvm_stack_at(vm, idx) buzzvm_stack_get((vm), (idx))
 
 /**
  * Converts a number at the given position in the stack to int.
@@ -863,10 +920,7 @@ extern "C" {
  * @param vm The VM data.
  * @param idx The stack index, where 1 is the stack top and >1 goes down the stack.
  */
-#define buzzvm_stack_number_to_int(vm, idx)                 \
-   (buzzvm_stack_at((vm), (idx))->o.type == BUZZTYPE_INT ?  \
-    buzzvm_stack_at((vm), (idx))->i.value :                 \
-    (int32_t)buzzvm_stack_at((vm), (idx))->f.value)
+#define buzzvm_stack_number_to_int(vm, idx) buzzvm_stack_int((vm), (idx))
 
 /**
  * Converts a number at the given position in the stack to float.
@@ -875,10 +929,7 @@ extern "C" {
  * @param vm The VM data.
  * @param idx The stack index, where 1 is the stack top and >1 goes down the stack.
  */
-#define buzzvm_stack_number_to_float(vm, idx)                       \
-   (buzzvm_stack_at((vm), (idx))->o.type == BUZZTYPE_FLOAT ?  \
-    buzzvm_stack_at((vm), (idx))->f.value :                   \
-    (float)buzzvm_stack_at((vm), (idx))->i.value)
+#define buzzvm_stack_number_to_float(vm, idx) buzzvm_stack_float((vm), (idx))
 
 /**
  * Terminates the current Buzz script.
@@ -926,40 +977,14 @@ extern "C" {
 #define buzzvm_lnum_assert(vm, num) if(buzzvm_lnum(vm) != num) { (vm)->state = BUZZVM_STATE_ERROR; (vm)->error = BUZZVM_ERROR_LNUM; asprintf(&(vm)->errormsg, "%s: expected %d parameters, got %" PRId64, buzzvm_error_desc[(vm)->error], num, buzzvm_lnum(vm)); return (vm)->state; }
 
 /**
- * Calls a normal closure.
- * Internally checks whether the operation is valid.
- * This function is designed to be used within int-returning functions such as
- * BuzzVM hook functions or buzzvm_step().
- * This function expects the stack to be as follows:
- * #1   An integer for the number of closure parameters N
- * #2   Closure argN
- * ...
- * #1+N Closure arg1
- * #2+N The closure
- * #3+N The self table (popped and not used)
- * This function pushes a new stack and a new local variable table filled with the
- * activation record entries and the closure arguments. In addition, it leaves the stack
- * beneath as follows:
- * #1 An integer for the return address
+ * Calls a normal closure: buzzvm_call() with isswrm = 0.
+ * @param vm The VM data.
  */
 #define buzzvm_callc(vm) buzzvm_call(vm, 0)
 
 /**
- * Calls a swarm closure.
- * Internally checks whether the operation is valid.
- * This function is designed to be used within int-returning functions such as
- * BuzzVM hook functions or buzzvm_step().
- * This function expects the stack to be as follows:
- * #1   An integer for the number of closure parameters N
- * #2   Closure argN
- * ...
- * #1+N Closure arg1
- * #2+N The closure
- * #3+N The self table (popped and not used)
- * This function pushes a new stack and a new local variable table filled with the
- * activation record entries and the closure arguments. In addition, it leaves the stack
- * beneath as follows:
- * #1 An integer for the return address
+ * Calls a swarm closure: buzzvm_call() with isswrm = 1.
+ * @param vm The VM data.
  */
 #define buzzvm_calls(vm) buzzvm_call(vm, 1)
 

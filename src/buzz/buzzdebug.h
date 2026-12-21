@@ -291,9 +291,9 @@ extern "C" {
                                                buzzdebug_t dbg);
 
    /**
-    * Dumps the current state of a stack.
-    * The index goes from 1 to (vm->stacks->size).
-    * The currently active stack is at index 1.
+    * Dumps the operand stack of an active call.
+    * The index goes from 1 (the current call) to the number of active
+    * calls, the outermost being the global code.
     * @param vm The VM data.
     * @param idx The index of the stack to dump.
     * @param stream The output stream.

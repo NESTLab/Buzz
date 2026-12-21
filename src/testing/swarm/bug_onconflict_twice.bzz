@@ -1,7 +1,6 @@
 # The conflict function can be replaced
 #@ sim -n 2 -s 5
 #@ count
-#@ xfail M5 freed twice
 s = stigmergy.create(1)
 function init() {
   s.onconflict(function(k, l, r) { return l })

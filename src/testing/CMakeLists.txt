@@ -218,8 +218,7 @@ if(NOT CMAKE_CROSSCOMPILING)
     target_link_libraries(fuzz_messages buzz)
     _buzz_make_test(fuzz_messages.bzz)
     add_test(NAME fuzz/messages
-      COMMAND ${_knownbug} "M5 messages are not checked"
-      $<TARGET_FILE:fuzz_messages> ${CMAKE_CURRENT_BINARY_DIR}/fuzz_messages.bo 1 2000)
+      COMMAND $<TARGET_FILE:fuzz_messages> ${CMAKE_CURRENT_BINARY_DIR}/fuzz_messages.bo 1 2000)
   endif(BUZZ_PYTHON3)
 endif(NOT CMAKE_CROSSCOMPILING)
 

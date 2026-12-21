@@ -1,4 +1,5 @@
 #include "buzzmath.h"
+#include "buzzvm_int.h"
 #include "buzztype.h"
 #include <stdio.h>
 #include <math.h>
@@ -21,11 +22,11 @@
 /* Sets the seed of a Mersenne-Twister random number generator */
 void mt_setseed(buzzvm_t vm,
                 uint32_t seed) {
-   vm->rngstate[0] = seed & 0xffffffffUL;
-   for(vm->rngidx = 1; vm->rngidx < N; ++vm->rngidx) {
-      vm->rngstate[vm->rngidx] =
-         (1812433253UL * (vm->rngstate[vm->rngidx-1] ^ (vm->rngstate[vm->rngidx-1] >> 30)) + vm->rngidx);
-      vm->rngstate[vm->rngidx] &= 0xffffffffUL;
+   VMI(vm)->rngstate[0] = seed & 0xffffffffUL;
+   for(VMI(vm)->rngidx = 1; VMI(vm)->rngidx < N; ++VMI(vm)->rngidx) {
+      VMI(vm)->rngstate[VMI(vm)->rngidx] =
+         (1812433253UL * (VMI(vm)->rngstate[VMI(vm)->rngidx-1] ^ (VMI(vm)->rngstate[VMI(vm)->rngidx-1] >> 30)) + VMI(vm)->rngidx);
+      VMI(vm)->rngstate[VMI(vm)->rngidx] &= 0xffffffffUL;
    }
 }
 
@@ -33,21 +34,21 @@ uint32_t mt_uniform32(buzzvm_t vm) {
    uint32_t y;
    static uint32_t mag01[2] = { 0x0UL, MATRIX_A };
    /* mag01[x] = x * MATRIX_A  for x=0,1 */
-   if (vm->rngidx >= N) { /* generate N words at one time */
+   if (VMI(vm)->rngidx >= N) { /* generate N words at one time */
       int32_t kk;
       for (kk = 0; kk < N - M; ++kk) {
-         y = (vm->rngstate[kk] & UPPER_MASK) | (vm->rngstate[kk+1] & LOWER_MASK);
-         vm->rngstate[kk] = vm->rngstate[kk+M] ^ (y >> 1) ^ mag01[y & 0x1UL];
+         y = (VMI(vm)->rngstate[kk] & UPPER_MASK) | (VMI(vm)->rngstate[kk+1] & LOWER_MASK);
+         VMI(vm)->rngstate[kk] = VMI(vm)->rngstate[kk+M] ^ (y >> 1) ^ mag01[y & 0x1UL];
       }
       for (; kk < N - 1; ++kk) {
-         y = (vm->rngstate[kk] & UPPER_MASK) | (vm->rngstate[kk+1] & LOWER_MASK);
-         vm->rngstate[kk] = vm->rngstate[kk+(M-N)] ^ (y >> 1) ^ mag01[y & 0x1UL];
+         y = (VMI(vm)->rngstate[kk] & UPPER_MASK) | (VMI(vm)->rngstate[kk+1] & LOWER_MASK);
+         VMI(vm)->rngstate[kk] = VMI(vm)->rngstate[kk+(M-N)] ^ (y >> 1) ^ mag01[y & 0x1UL];
       }
-      y = (vm->rngstate[N-1] & UPPER_MASK) | (vm->rngstate[0] & LOWER_MASK);
-      vm->rngstate[N-1] = vm->rngstate[M-1] ^ (y >> 1) ^ mag01[y & 0x1UL];
-      vm->rngidx = 0;
+      y = (VMI(vm)->rngstate[N-1] & UPPER_MASK) | (VMI(vm)->rngstate[0] & LOWER_MASK);
+      VMI(vm)->rngstate[N-1] = VMI(vm)->rngstate[M-1] ^ (y >> 1) ^ mag01[y & 0x1UL];
+      VMI(vm)->rngidx = 0;
    }
-   y = vm->rngstate[vm->rngidx++];
+   y = VMI(vm)->rngstate[VMI(vm)->rngidx++];
    /* Tempering */
    y ^= (y >> 11);
    y ^= (y << 7) & 0x9d2c5680UL;
@@ -131,8 +132,8 @@ int buzzmath_register(buzzvm_t vm) {
    /* Register math table */
    buzzvm_gstore(vm);
    /* Initialize random number generator */
-   vm->rngstate = (int32_t*)malloc(N * sizeof(int32_t));
-   vm->rngidx = N + 1;
+   VMI(vm)->rngstate = (int32_t*)malloc(N * sizeof(int32_t));
+   VMI(vm)->rngidx = N + 1;
    struct timeval tv;
    gettimeofday(&tv, NULL);
    mt_setseed(vm, tv.tv_sec);

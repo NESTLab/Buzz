@@ -1,6 +1,7 @@
 #include "buzz_qt_statetree_model.h"
 #include "buzz_qt_statetree_item.h"
 #include "buzz_controller.h"
+#include <buzz/buzzutils.h>
 
 #include <argos3/core/utility/logging/argos_log.h>
 
@@ -147,13 +148,10 @@ int CBuzzQTStateTreeVariableModel::columnCount(const QModelIndex&) const {
 /****************************************/
 /****************************************/
 
-void ProcessBuzzObjectsInTable(const void* pt_key,
-                               void* pt_data,
+void ProcessBuzzObjectsInTable(buzzvm_t,
+                               buzzobj_t tKey,
+                               buzzobj_t tData,
                                void* pt_params) {
-   /* Get the key */
-   const buzzobj_t tKey = *reinterpret_cast<const buzzobj_t*>(pt_key);
-   /* Get the data */
-   buzzobj_t tData = *reinterpret_cast<buzzobj_t*>(pt_data);
    /* Get the parameters */
    SBuzzProcessStateData* psParams = reinterpret_cast<SBuzzProcessStateData*>(pt_params);
    /* Buffer for element */
@@ -205,7 +203,7 @@ void ProcessBuzzObjectsInTable(const void* pt_key,
          .Item = pcChild,
          .NoEmptyTables = psParams->NoEmptyTables
       };
-      buzzdict_foreach(tData->t.value, ProcessBuzzObjectsInTable, &sParams2);
+      buzztable_foreach(psParams->VM, tData, ProcessBuzzObjectsInTable, &sParams2);
       /* If no elements were added, remove the child */
       if(psParams->NoEmptyTables) {
          if(pcChild->GetNumChildren() == 0) {
@@ -215,19 +213,16 @@ void ProcessBuzzObjectsInTable(const void* pt_key,
    }
 }
 
-void ProcessBuzzObjects(const void* pt_key,
-                        void* pt_data,
+void ProcessBuzzObjects(buzzvm_t,
+                        const char* pchName,
+                        buzzobj_t tData,
                         void* pt_params) {
-   /* Get the key as a string */
-   uint16_t unKeyId = *reinterpret_cast<const uint16_t*>(pt_key);
-   /* Get the data */
-   buzzobj_t tData = *reinterpret_cast<buzzobj_t*>(pt_data);
    /* Get the parameters */
    SBuzzProcessStateData* psParams = reinterpret_cast<SBuzzProcessStateData*>(pt_params);
    /* Buffer for element */
    QList<QVariant> cData;
    /* Insert key data */
-   cData << buzzvm_string_get(psParams->VM, unKeyId);
+   cData << pchName;
    /* Insert value data */
    if(tData->o.type != BUZZTYPE_TABLE) {
       /* Non-table data type */
@@ -261,7 +256,7 @@ void ProcessBuzzObjects(const void* pt_key,
          .Item = pcChild,
          .NoEmptyTables = psParams->NoEmptyTables
       };
-      buzzdict_foreach(tData->t.value, ProcessBuzzObjectsInTable, &sParams2);
+      buzztable_foreach(psParams->VM, tData, ProcessBuzzObjectsInTable, &sParams2);
       /* If no elements were added, remove the child */
       if(psParams->NoEmptyTables) {
          if(pcChild->GetNumChildren() == 0) {
@@ -278,7 +273,7 @@ void CBuzzQTStateTreeVariableModel::ProcessBuzzState(buzzvm_t pt_state,
       .Item = pc_item,
       .NoEmptyTables = m_bRemoveEmptyTables
    };
-   buzzdict_foreach(pt_state->gsyms, ProcessBuzzObjects, &sParams);
+   buzzvm_globals_foreach(pt_state, ProcessBuzzObjects, &sParams);
 }
 
 /****************************************/
@@ -311,13 +306,10 @@ int CBuzzQTStateTreeFunctionModel::columnCount(const QModelIndex&) const {
 /****************************************/
 /****************************************/
 
-void ProcessBuzzFunctionsInTable(const void* pt_key,
-                                 void* pt_data,
+void ProcessBuzzFunctionsInTable(buzzvm_t,
+                                 buzzobj_t tKey,
+                                 buzzobj_t tData,
                                  void* pt_params) {
-   /* Get the key */
-   buzzobj_t tKey = *reinterpret_cast<const buzzobj_t*>(pt_key);
-   /* Get the data */
-   buzzobj_t tData = *reinterpret_cast<buzzobj_t*>(pt_data);
    /* Get the parameters */
    SBuzzProcessStateData* psParams = reinterpret_cast<SBuzzProcessStateData*>(pt_params);
    /* Buffer for element */
@@ -348,7 +340,7 @@ void ProcessBuzzFunctionsInTable(const void* pt_key,
          .Item = pcChild,
          .NoEmptyTables = psParams->NoEmptyTables
       };
-      buzzdict_foreach(tData->t.value, ProcessBuzzFunctionsInTable, &sParams2);
+      buzztable_foreach(psParams->VM, tData, ProcessBuzzFunctionsInTable, &sParams2);
       /* If no elements were added, remove the child */
       if(psParams->NoEmptyTables) {
          if(pcChild->GetNumChildren() == 0)
@@ -357,19 +349,16 @@ void ProcessBuzzFunctionsInTable(const void* pt_key,
    }
 }
 
-void ProcessBuzzFunctions(const void* pt_key,
-                          void* pt_data,
+void ProcessBuzzFunctions(buzzvm_t,
+                          const char* pchName,
+                          buzzobj_t tData,
                           void* pt_params) {
-   /* Get the key */
-   uint16_t unKeyId = *reinterpret_cast<const uint16_t*>(pt_key);
-   /* Get the data */
-   buzzobj_t tData = *reinterpret_cast<buzzobj_t*>(pt_data);
    /* Get the parameters */
    SBuzzProcessStateData* psParams = reinterpret_cast<SBuzzProcessStateData*>(pt_params);
    /* Buffer for element */
    QList<QVariant> cData;
    /* Insert key data */
-   cData << buzzvm_string_get(psParams->VM, unKeyId);
+   cData << pchName;
    /* Insert value data */
    if(tData->o.type != BUZZTYPE_TABLE) {
       /* Non-table data type */
@@ -389,7 +378,7 @@ void ProcessBuzzFunctions(const void* pt_key,
          .Item = pcChild,
          .NoEmptyTables = psParams->NoEmptyTables
       };
-      buzzdict_foreach(tData->t.value, ProcessBuzzFunctionsInTable, &sParams2);
+      buzztable_foreach(psParams->VM, tData, ProcessBuzzFunctionsInTable, &sParams2);
       /* If no elements were added, remove the child */
       if(psParams->NoEmptyTables) {
          if(pcChild->GetNumChildren() == 0)
@@ -405,7 +394,7 @@ void CBuzzQTStateTreeFunctionModel::ProcessBuzzState(buzzvm_t pt_state,
       .Item = pc_item,
       .NoEmptyTables = m_bRemoveEmptyTables
    };
-   buzzdict_foreach(pt_state->gsyms, ProcessBuzzFunctions, &sParams);
+   buzzvm_globals_foreach(pt_state, ProcessBuzzFunctions, &sParams);
 }
 
 /****************************************/

@@ -1,4 +1,5 @@
 #include "buzzvstig.h"
+#include "buzzvm_int.h"
 #include "buzzmsg.h"
 #include "buzzvm.h"
 #include <stdlib.h>
@@ -160,14 +161,14 @@ int buzzvstig_create(buzzvm_t vm) {
    uint16_t id = buzzvm_stack_at(vm, 1)->i.value;
    buzzvm_pop(vm);
    /* Look for virtual stigmergy */
-   const buzzvstig_t* vs = buzzdict_get(vm->vstigs, &id, buzzvstig_t);
+   const buzzvstig_t* vs = buzzdict_get(VMI(vm)->vstigs, &id, buzzvstig_t);
    if(vs) {
       /* Found, destroy it */
-      buzzdict_remove(vm->vstigs, &id);
+      buzzdict_remove(VMI(vm)->vstigs, &id);
    }
    /* Create a new virtual stigmergy */
    buzzvstig_t nvs = buzzvstig_new();
-   buzzdict_set(vm->vstigs, &id, &nvs);
+   buzzdict_set(VMI(vm)->vstigs, &id, &nvs);
    /* Create a table */
    buzzvm_pusht(vm);
    /* Add data and methods */
@@ -198,14 +199,14 @@ int buzzvstig_put(buzzvm_t vm) {
    buzzvm_lnum_assert(vm, 2);
    /* Get vstig id */
    id_get();
-   /* Get key */
+   /* Get key (kept: the stigmergy stores it) */
    buzzvm_lload(vm, 1);
-   buzzobj_t k = buzzvm_stack_at(vm, 1);
-   /* Get value */
+   buzzobj_t k = buzzheap_keep(vm, buzzvm_stack_at(vm, 1));
+   /* Get value (kept: the stigmergy stores it) */
    buzzvm_lload(vm, 2);
-   buzzobj_t v = buzzvm_stack_at(vm, 1);
+   buzzobj_t v = buzzheap_keep(vm, buzzvm_stack_at(vm, 1));
    /* Look for virtual stigmergy */
-   const buzzvstig_t* vs = buzzdict_get(vm->vstigs, &id, buzzvstig_t);
+   const buzzvstig_t* vs = buzzdict_get(VMI(vm)->vstigs, &id, buzzvstig_t);
    if(vs) {
       /* Look for the element */
       const buzzvstig_elem_t* x = buzzvstig_fetch(*vs, &k);
@@ -223,11 +224,12 @@ int buzzvstig_put(buzzvm_t vm) {
             /* New value is nil, must delete the existing element */
             /* Make a new element with nil as value to update neighbors */
             buzzvstig_elem_t y = buzzvstig_elem_new(
-               buzzobj_new(BUZZTYPE_NIL), // nil value
-               (*x)->timestamp + 1,       // new timestamp
-               vm->robot);                // robot id
+               buzzheap_newobj(vm, BUZZTYPE_NIL), // nil value
+               (*x)->timestamp + 1,               // new timestamp
+               vm->robot);                        // robot id
             /* Append a PUT message to the out message queue with nil in it */
             buzzoutmsg_queue_append_vstig(vm, BUZZMSG_VSTIG_PUT, id, k, y);
+            free(y);
             /* Delete the existing element */
             buzzvstig_remove(*vs, &k);
          }
@@ -271,7 +273,7 @@ int buzzvstig_foreach(struct buzzvm_s* vm) {
    /* Get vstig id */
    id_get();
    /* Look for virtual stigmergy */
-   const buzzvstig_t* vs = buzzdict_get(vm->vstigs, &id, buzzvstig_t);
+   const buzzvstig_t* vs = buzzdict_get(VMI(vm)->vstigs, &id, buzzvstig_t);
    if(vs) {
       /* Virtual stigmergy found */
       /* Get closure */
@@ -326,7 +328,7 @@ int buzzvstig_reduce(struct buzzvm_s* vm) {
    /* Get vstig id */
    id_get();
    /* Look for virtual stigmergy */
-   const buzzvstig_t* vs = buzzdict_get(vm->vstigs, &id, buzzvstig_t);
+   const buzzvstig_t* vs = buzzdict_get(VMI(vm)->vstigs, &id, buzzvstig_t);
    if(vs) {
       /* Virtual stigmergy found */
       /* Get closure */
@@ -351,7 +353,7 @@ int buzzvstig_reduce(struct buzzvm_s* vm) {
 struct buzzvstig_map_params {
    buzzvm_t vm;
    buzzobj_t fun;
-   buzzdict_t result;
+   buzzobj_t result;
 };
 
 void buzzvstig_map_entry(const void* key, void* data, void* params) {
@@ -376,14 +378,11 @@ void buzzvstig_map_entry(const void* key, void* data, void* params) {
                       "stigmergy.map(function) expects the function to return a value");
       return;
    }
-   /* Manage return value */
-   buzzobj_t r = buzzvm_stack_at(p->vm, 1);
-   if(r->o.type != BUZZTYPE_NIL) {
-      buzzdict_set(p->result, key, &r);
-   }
-   else {
-      buzzdict_remove(p->result, key);
-   }
+   /* Store the return value; nil removes the entry */
+   buzzvm_tput_val(p->vm,
+                   buzzval_obj(p->result),
+                   buzzvm_obj2val(p->vm, *(buzzobj_t*)key),
+                   buzzvm_stack_val(p->vm, 1));
    /* Get rid of return value */
    buzzvm_pop(p->vm);
 }
@@ -394,7 +393,7 @@ int buzzvstig_map(struct buzzvm_s* vm) {
    /* Get vstig id */
    id_get();
    /* Look for virtual stigmergy */
-   const buzzvstig_t* vs = buzzdict_get(vm->vstigs, &id, buzzvstig_t);
+   const buzzvstig_t* vs = buzzdict_get(VMI(vm)->vstigs, &id, buzzvstig_t);
    if(vs) {
       /* Virtual stigmergy found */
       /* Get closure */
@@ -408,7 +407,7 @@ int buzzvstig_map(struct buzzvm_s* vm) {
       struct buzzvstig_map_params p = {
          .vm = vm,
          .fun = c,
-         .result = r->t.value
+         .result = r
       };
       buzzdict_foreach((*vs)->data, buzzvstig_map_entry, &p);
       /* The final value of the accumulator is on the stack */
@@ -426,7 +425,7 @@ int buzzvstig_size(buzzvm_t vm) {
    /* Get vstig id */
    id_get();
    /* Look for virtual stigmergy */
-   const buzzvstig_t* vs = buzzdict_get(vm->vstigs, &id, buzzvstig_t);
+   const buzzvstig_t* vs = buzzdict_get(VMI(vm)->vstigs, &id, buzzvstig_t);
    if(vs) {
       /* Virtual stigmergy found, return its size */
       buzzvm_pushi(vm, buzzdict_size((*vs)->data));
@@ -450,7 +449,7 @@ int buzzvstig_get(buzzvm_t vm) {
    buzzvm_lload(vm, 1);
    buzzobj_t k = buzzvm_stack_at(vm, 1);
    /* Look for virtual stigmergy */
-   const buzzvstig_t* vs = buzzdict_get(vm->vstigs, &id, buzzvstig_t);
+   const buzzvstig_t* vs = buzzdict_get(VMI(vm)->vstigs, &id, buzzvstig_t);
    if(vs) {
       /* Virtual stigmergy found */
       /* Look for key and push result */
@@ -465,9 +464,9 @@ int buzzvstig_get(buzzvm_t vm) {
          /* Key not found, make a new one containing nil */
          buzzvm_pushnil(vm);
          buzzvstig_elem_t x =
-            buzzvstig_elem_new(buzzvm_stack_at(vm, 1), // nil value
-                               0,                      // timestamp
-                               vm->robot);             // robot id
+            buzzvstig_elem_new(buzzheap_newobj(vm, BUZZTYPE_NIL), // nil value
+                               0,                                 // timestamp
+                               vm->robot);                        // robot id
          /* Append the message to the out message queue */
          buzzoutmsg_queue_append_vstig(vm, BUZZMSG_VSTIG_QUERY, id, k, x);
          free(x);
@@ -490,15 +489,14 @@ int buzzvstig_onconflict(struct buzzvm_s* vm) {
    /* Get vstig id */
    id_get();
    /* Look for virtual stigmergy */
-   const buzzvstig_t* vs = buzzdict_get(vm->vstigs, &id, buzzvstig_t);
+   const buzzvstig_t* vs = buzzdict_get(VMI(vm)->vstigs, &id, buzzvstig_t);
    if(vs) {
       /* Virtual stigmergy found */
       /* Get closure */
       buzzvm_lload(vm, 1);
       buzzvm_type_assert(vm, 1, BUZZTYPE_CLOSURE);
-      /* Clone the closure */
-      if((*vs)->onconflict) free((*vs)->onconflict);
-      (*vs)->onconflict = buzzheap_clone(vm, buzzvm_stack_at(vm, 1));
+      /* Keep the closure (the stigmergy is a GC root) */
+      (*vs)->onconflict = buzzvm_stack_at(vm, 1);
    }
    else {
       /* No virtual stigmergy found, just push false */
@@ -518,15 +516,14 @@ int buzzvstig_onconflictlost(struct buzzvm_s* vm) {
    /* Get vstig id */
    id_get();
    /* Look for virtual stigmergy */
-   const buzzvstig_t* vs = buzzdict_get(vm->vstigs, &id, buzzvstig_t);
+   const buzzvstig_t* vs = buzzdict_get(VMI(vm)->vstigs, &id, buzzvstig_t);
    if(vs) {
       /* Virtual stigmergy found */
       /* Get closure */
       buzzvm_lload(vm, 1);
       buzzvm_type_assert(vm, 1, BUZZTYPE_CLOSURE);
-      /* Clone the closure */
-      if((*vs)->onconflictlost) free((*vs)->onconflictlost);
-      (*vs)->onconflictlost = buzzheap_clone(vm, buzzvm_stack_at(vm, 1));
+      /* Keep the closure (the stigmergy is a GC root) */
+      (*vs)->onconflictlost = buzzvm_stack_at(vm, 1);
    }
    else {
       /* No virtual stigmergy found, just push false */
@@ -563,7 +560,7 @@ buzzvstig_elem_t buzzvstig_onconflict_call(buzzvm_t vm,
       add_field(data, rv, push);
       add_field(timestamp, rv, pushi);
       /* Call closure (key, lv, rv on the stack) */
-      buzzvm_closure_call(vm, 3);
+      if(buzzvm_closure_call(vm, 3) != BUZZVM_STATE_READY) return NULL;
       /* Make new entry with return value */
       /* Make sure it's a table */
       if(buzzvm_stack_at(vm, 1)->o.type != BUZZTYPE_TABLE) {
@@ -582,7 +579,7 @@ buzzvstig_elem_t buzzvstig_onconflict_call(buzzvm_t vm,
       buzzvm_push(vm, ret);
       buzzvm_pushs(vm, buzzvm_string_register(vm, "data", 1));
       buzzvm_tget(vm);
-      buzzobj_t data = buzzvm_stack_at(vm, 1);
+      buzzobj_t data = buzzheap_keep(vm, buzzvm_stack_at(vm, 1));
       buzzvm_pop(vm);
       /* Make new entry */
       return buzzvstig_elem_new(data, lv->timestamp, robot);

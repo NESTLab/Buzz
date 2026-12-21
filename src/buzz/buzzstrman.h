@@ -13,18 +13,10 @@ extern "C" {
 #endif
 
    /**
-    * The string manager.
-    * It gives each string a numeric id and frees the strings that are no
-    * longer used. Protected strings are never freed.
-    */
-   struct buzzstrman_s {
-      buzzdict_t str2id;  /**< string -> id data */
-      buzzdict_t id2str;  /**< id -> string data */
-      uint16_t maxsid;    /**< next string id to try when a string is registered */
-      void* gcdata;       /**< pointer to data for garbage collection */
-   };
-   /**
     * A handle to a string manager.
+    * The string manager keeps one copy of each string and gives it a
+    * numeric id. It frees the strings that are no longer used; protected
+    * strings are never freed. The ids of freed strings are used again.
     */
    typedef struct buzzstrman_s* buzzstrman_t;
 
@@ -52,7 +44,7 @@ extern "C" {
     * @param protect Whether the string is protected (!= 0) or not (== 0).
     * @return The id associated to the given string.
     */
-   extern uint16_t buzzstrman_register(buzzstrman_t sm,
+   extern uint32_t buzzstrman_register(buzzstrman_t sm,
                                        const char* str,
                                        int protect);
 
@@ -63,10 +55,11 @@ extern "C" {
     * @return The string, or NULL if nothing is found.
     */
    extern const char* buzzstrman_get(buzzstrman_t sm,
-                                     uint16_t sid);
+                                     uint32_t sid);
 
    /**
     * Clears the marks for garbage collection.
+    * The VM does this itself; call it only for a string manager of your own.
     * @param sm The string manager.
     */
    extern void buzzstrman_gc_clear(buzzstrman_t sm);
@@ -77,7 +70,7 @@ extern "C" {
     * @param sid The id associated to the string.
     */
    extern void buzzstrman_gc_mark(buzzstrman_t sm,
-                                  uint16_t sid);
+                                  uint32_t sid);
    
    /**
     * Performs garbage collection on the unmarked strings.

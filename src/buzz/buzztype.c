@@ -1,83 +1,71 @@
-#include "buzzvm.h"
+#include "buzzvm_int.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 
 /****************************************/
 /****************************************/
-
-#define BUZZTYPE_TABLE_BUCKETS 10
 
 const char *buzztype_desc[] = { "nil", "integer", "float", "string", "table", "closure", "userdata" };
 
+/* Deepest table that a message may hold */
+#define BUZZTYPE_MAX_DEPTH 100
+
 /****************************************/
 /****************************************/
 
-uint32_t buzzobj_table_hash(const void* key) {
-   buzzobj_t k = *(buzzobj_t*)key;
-   switch(k->o.type) {
-      case BUZZTYPE_INT: {
-         return (k->i.value % BUZZTYPE_TABLE_BUCKETS);
-      }
-      case BUZZTYPE_FLOAT: {
-         return ((uint32_t)(k->f.value) % BUZZTYPE_TABLE_BUCKETS);
-      }
-      case BUZZTYPE_STRING: {
-         return ((uint32_t)(k->s.value.sid) % BUZZTYPE_TABLE_BUCKETS);
-      }
-      default:
-         fprintf(stderr, "Can't use a %s value as table key\n", buzztype_desc[k->o.type]);
-         abort();
-   }
-}
-
-int buzzobj_table_keycmp(const void* a, const void* b) {
-   return buzzobj_cmp(*(buzzobj_t*)a, *(buzzobj_t*)b);
-}
+/*
+ * Objects made by buzzobj_new() live outside any VM: the collector never
+ * sees them, and buzzobj_destroy() frees them.
+ */
 
 buzzobj_t buzzobj_new(uint16_t type) {
-   /* Create a new object. calloc() fills it with zeroes */
-   buzzobj_t o = (buzzobj_t)calloc(1, sizeof(union buzzobj_u));
-   /* Set the object type */
-   o->o.type = type;
-   /* Set the object marker */
-   o->o.marker = 0;
-   /* Take care of special initialization for specific types */
+   buzzobj_t o;
    if(type == BUZZTYPE_TABLE) {
-      o->t.value = buzzdict_new(BUZZTYPE_TABLE_BUCKETS,
-                                sizeof(buzzobj_t),
-                                sizeof(buzzobj_t),
-                                buzzobj_table_hash,
-                                buzzobj_table_keycmp,
-                                NULL);
+      buzztblobj_t* t = (buzztblobj_t*)calloc(1, sizeof(buzztblobj_t));
+      buzztbl_init(&t->tbl);
+      t->obj.t.value = &t->tbl.pub;
+      o = &t->obj;
    }
    else if(type == BUZZTYPE_CLOSURE) {
-      o->c.value.actrec = buzzdarray_new(1, sizeof(buzzobj_t), NULL);
+      buzzclo_t* c = (buzzclo_t*)calloc(1, sizeof(buzzclo_t) + sizeof(buzzval_t));
+      c->obj.c.value.ncaps = 1;
+      c->caps[0] = buzzval_nil();
+      o = &c->obj;
    }
-   /* All done */
+   else {
+      o = &((buzzhobj_t*)calloc(1, sizeof(buzzhobj_t)))->obj;
+   }
+   o->o.type = type;
+   o->o.marker = BUZZOBJ_STATIC;
    return o;
 }
 
-/****************************************/
-/****************************************/
-
 void buzzobj_destroy(buzzobj_t* o) {
-   if(buzzobj_istable(*o)) {
-      buzzdict_destroy(&((*o)->t.value));
-   }
-   else if(buzzobj_isclosure(*o)) {
-      buzzdarray_destroy(&((*o)->c.value.actrec));
-   }
-   else if(buzzobj_isuserdata(*o)) {
-      if((*o)->u.destroy)
+   if((*o)->o.marker == BUZZOBJ_STATIC) {
+      if(buzzobj_istable(*o))
+         buzztbl_free(buzztbl_int(*o));
+      else if(buzzobj_isuserdata(*o) && (*o)->u.destroy)
          (*o)->u.destroy((*o)->u.value);
+      free(buzzhobj_of(*o));
    }
-   free(*o);
+   /* Objects of a VM belong to its collector */
    *o = NULL;
 }
 
 /****************************************/
 /****************************************/
+
+/* A value for an object, without a VM: numbers by value, the rest by pointer */
+static buzzval_t buzzobj_val(const buzzobj_t o) {
+   switch(o->o.type) {
+      case BUZZTYPE_NIL:   return buzzval_nil();
+      case BUZZTYPE_INT:   return buzzval_int(o->i.value);
+      case BUZZTYPE_FLOAT: return buzzval_float(o->f.value);
+      default:             return buzzval_obj(o);
+   }
+}
 
 uint32_t buzzobj_hash(const buzzobj_t o) {
    switch(o->o.type) {
@@ -88,21 +76,26 @@ uint32_t buzzobj_hash(const buzzobj_t o) {
          return buzzdict_int32keyhash(&(o->i.value));
       }
       case BUZZTYPE_FLOAT: {
-         int32_t x = o->f.value;
+         buzz_float_t f = o->f.value;
+         int32_t x = (f == f && f > -2147483648.0 && f < 2147483648.0) ? (int32_t)f : 0;
          return buzzdict_int32keyhash(&x);
       }
       case BUZZTYPE_STRING: {
          return buzzdict_strkeyhash(&(o->s.value.str));
       }
       case BUZZTYPE_TABLE: {
-         uint32_t p = (uintptr_t)(o->t.value);
+         uint32_t p = buzzobj_serial(o);
+         if(!p) p = (uint32_t)(uintptr_t)o;
          return buzzdict_uint32keyhash(&p);
       }
       case BUZZTYPE_USERDATA: {
-         uint32_t p = (uintptr_t)(o->u.value);
+         uint32_t p = (uint32_t)(uintptr_t)(o->u.value);
          return buzzdict_uint32keyhash(&p);
       }
-      case BUZZTYPE_CLOSURE:
+      case BUZZTYPE_CLOSURE: {
+         uint32_t p = (uint32_t)o->c.value.ref * 2 + o->c.value.isnative;
+         return buzzdict_uint32keyhash(&p);
+      }
       default:
          fprintf(stderr, "[BUG] %s:%d: Hash for Buzz object type %d\n", __FILE__, __LINE__, o->o.type);
          abort();
@@ -116,117 +109,24 @@ int buzzobj_eq(const buzzobj_t a,
                const buzzobj_t b) {
    /* Make sure the type is the same */
    if(a->o.type != b->o.type) return 0;
-   /* Equality means different things for different types */
-   switch(a->o.type) {
-      case BUZZTYPE_NIL:    return 1;
-      case BUZZTYPE_INT:    return (a->i.value == b->i.value);
-      case BUZZTYPE_FLOAT:  return (a->f.value == b->f.value);
-      case BUZZTYPE_STRING: return 0; // TODO
-      case BUZZTYPE_TABLE:  return ((uintptr_t)(a->t.value) == (uintptr_t)(b->t.value));
-      case BUZZTYPE_CLOSURE:
-         return((a->c.value.isnative == b->c.value.isnative) &&
-                (a->c.value.ref      == b->c.value.ref)      &&
-                (a->c.value.actrec   == b->c.value.actrec));
-      case BUZZTYPE_USERDATA: return ((uintptr_t)(a->u.value) == (uintptr_t)(b->u.value));
-      default:
-         fprintf(stderr, "[BUG] %s:%d: Equality test between wrong Buzz objects types %d and %d\n", __FILE__, __LINE__, a->o.type, b->o.type);
-         abort();
-   }
+   return buzzval_eq(buzzobj_val(a), buzzobj_val(b));
 }
 
 /****************************************/
 /****************************************/
-
-static int buzzobj_strcmp(const char* s1, const char* s2) {
-   int c = strcmp(s1, s2);
-   if(c > 0) return 1;
-   if(c < 0) return -1;
-   return 0;
-}
 
 int buzzobj_cmp(const buzzobj_t a,
                 const buzzobj_t b) {
-   /* Nil */
-   if(a->o.type == BUZZTYPE_NIL && b->o.type == BUZZTYPE_NIL) {
-      return 0;
+   int c = buzzval_cmp(buzzobj_val(a), buzzobj_val(b));
+   if(c >= -1 && c <= 1) return c;
+   /* NaN, or types that have no order: order by type, then by creation */
+   if(a->o.type != b->o.type) return a->o.type < b->o.type ? -1 : 1;
+   if(a == b) return 0;
+   if(a->o.type == BUZZTYPE_FLOAT) {
+      int an = a->f.value != a->f.value, bn = b->f.value != b->f.value;
+      return an == bn ? 0 : (an ? 1 : -1);
    }
-   if(a->o.type == BUZZTYPE_NIL) {
-      return -1;
-   }
-   if(b->o.type == BUZZTYPE_NIL) {
-      return 1;
-   }
-   /* Numeric types */
-   if(a->o.type == BUZZTYPE_INT && b->o.type == BUZZTYPE_INT) {
-      if(a->i.value < b->i.value) return -1;
-      if(a->i.value > b->i.value) return 1;
-      return 0;
-   }
-   if(a->o.type == BUZZTYPE_INT && b->o.type == BUZZTYPE_FLOAT) {
-      if(a->i.value < b->f.value) return -1;
-      if(a->i.value > b->f.value) return 1;
-      return 0;
-   }
-   if(a->o.type == BUZZTYPE_FLOAT && b->o.type == BUZZTYPE_INT) {
-      if(a->f.value < b->i.value) return -1;
-      if(a->f.value > b->i.value) return 1;
-      return 0;
-   }
-   if(a->o.type == BUZZTYPE_FLOAT && b->o.type == BUZZTYPE_FLOAT) {
-      if(a->f.value < b->f.value) return -1;
-      if(a->f.value > b->f.value) return 1;
-      return 0;
-   }
-   /* String and other types */
-   if(a->o.type == BUZZTYPE_STRING && b->o.type == BUZZTYPE_STRING) {
-      return buzzobj_strcmp(a->s.value.str, b->s.value.str);
-   }
-   if(a->o.type == BUZZTYPE_STRING && b->o.type == BUZZTYPE_INT) {
-      char str[30];
-      snprintf(str, 30, "%d", b->i.value);
-      return buzzobj_strcmp(a->s.value.str, str);
-   }
-   if(a->o.type == BUZZTYPE_STRING && b->o.type == BUZZTYPE_FLOAT) {
-      char str[30];
-      snprintf(str, 30, "%f", b->f.value);
-      return buzzobj_strcmp(a->s.value.str, str);
-   }
-
-   if(a->o.type == BUZZTYPE_INT && b->o.type == BUZZTYPE_STRING) {
-      char str[30];
-      snprintf(str, 30, "%d", a->i.value);
-      return buzzobj_strcmp(str, b->s.value.str);
-   }
-   if(a->o.type == BUZZTYPE_FLOAT && b->o.type == BUZZTYPE_STRING) {
-      char str[30];
-      snprintf(str, 30, "%f", a->f.value);
-      return buzzobj_strcmp(str, b->s.value.str);
-   }
-   /* Tables */
-   if(a->o.type == BUZZTYPE_TABLE || b->o.type == BUZZTYPE_TABLE) {
-      /* Both operands are tables */
-      if(a->o.type == BUZZTYPE_TABLE && b->o.type == BUZZTYPE_TABLE) {
-         if((uintptr_t)(a->t.value) < (uintptr_t)(b->t.value)) return -1;
-         if((uintptr_t)(a->t.value) > (uintptr_t)(b->t.value)) return 1;
-         return 0;
-      }
-      /* Anything is smaller than a table */
-      if(a->o.type == BUZZTYPE_TABLE) {
-         return 1;
-      }
-      if(b->o.type == BUZZTYPE_TABLE) {
-         return -1;
-      }
-   }
-   /* Userdata */
-   if(a->o.type == BUZZTYPE_USERDATA && b->o.type == BUZZTYPE_USERDATA) {
-      if((uintptr_t)(a->u.value) < (uintptr_t)(b->u.value)) return -1;
-      if((uintptr_t)(a->u.value) > (uintptr_t)(b->u.value)) return 1;
-      return 0;
-   }
-   // TODO better error management
-   fprintf(stderr, "[TODO] %s:%d: Error for comparison between Buzz objects of types %d and %d\n", __FILE__, __LINE__, a->o.type, b->o.type);
-   abort();
+   return buzzobj_serial(a) < buzzobj_serial(b) ? -1 : (buzzobj_serial(a) > buzzobj_serial(b) ? 1 : 0);
 }
 
 /****************************************/
@@ -236,10 +136,10 @@ int buzzobj_type(buzzvm_t vm) {
    /* Get parameter */
    buzzvm_lnum_assert(vm, 1);
    buzzvm_lload(vm, 1);
-   buzzobj_t o = buzzvm_stack_at(vm, 1);
+   uint16_t t = buzzvm_stack_type(vm, 1);
    buzzvm_pop(vm);
    /* Return a string with the type */
-   buzzvm_pushs(vm, buzzvm_string_register(vm, buzztype_desc[o->o.type], 0));
+   buzzvm_pushs(vm, buzzvm_string_register(vm, buzztype_desc[t], 0));
    return buzzvm_ret1(vm);
 }
 
@@ -251,10 +151,15 @@ int buzzobj_int(struct buzzvm_s* vm) {
    buzzvm_lnum_assert(vm, 1);
    buzzvm_lload(vm, 1);
    buzzvm_type_assert_number(vm, 1);
-   buzzobj_t arg = buzzvm_stack_at(vm, 1);
-   if(buzzobj_isfloat(arg)) {
+   if(buzzvm_stack_type(vm, 1) == BUZZTYPE_FLOAT) {
+      buzz_float_t f = buzzvm_stack_float(vm, 1);
+      int32_t i;
+      if(f != f) i = 0;
+      else if(f >= 2147483647.0) i = INT32_MAX;
+      else if(f <= -2147483648.0) i = INT32_MIN;
+      else i = (int32_t)f;
       buzzvm_pop(vm);
-      buzzvm_pushi(vm, arg->f.value);
+      buzzvm_pushi(vm, i);
    }
    return buzzvm_ret1(vm);
 }
@@ -267,10 +172,10 @@ int buzzobj_float(struct buzzvm_s* vm) {
    buzzvm_lnum_assert(vm, 1);
    buzzvm_lload(vm, 1);
    buzzvm_type_assert_number(vm, 1);
-   buzzobj_t arg = buzzvm_stack_at(vm, 1);
-   if(buzzobj_isint(arg)){
+   if(buzzvm_stack_type(vm, 1) == BUZZTYPE_INT) {
+      int32_t i = buzzvm_stack_int(vm, 1);
       buzzvm_pop(vm);
-      buzzvm_pushf(vm, arg->i.value);
+      buzzvm_pushf(vm, (float)i);
    }
    return buzzvm_ret1(vm);
 }
@@ -306,274 +211,148 @@ int buzzobj_size(buzzvm_t vm) {
 /****************************************/
 /****************************************/
 
-struct buzzobj_foreach_params {
-   buzzvm_t vm;
-   buzzobj_t fun;
-};
+/*
+ * foreach, map, reduce and filter visit the entries the table has when they
+ * start, in order. Entries removed on the way are skipped, and entries added
+ * on the way are not visited.
+ */
 
-void buzzobj_foreach_entry(const void* key, void* data, void* params) {
-   /* Cast params */
-   struct buzzobj_foreach_params* p = (struct buzzobj_foreach_params*)params;
-   if(p->vm->state != BUZZVM_STATE_READY) return;
-   /* Push closure and params (key and value) */
-   buzzvm_push(p->vm, p->fun);
-   buzzvm_push(p->vm, *(buzzobj_t*)key);
-   buzzvm_push(p->vm, *(buzzobj_t*)data);
-   /* Call closure */
-   p->vm->state = buzzvm_closure_call(p->vm, 2);
-   if(p->vm->state != BUZZVM_STATE_READY) return;
-   /* Get rid of return value */
-   buzzvm_pop(p->vm);
+/* Gets the table and the closure of foreach(t, f) and similar; leaves them on the stack */
+static int buzzobj_table_and_closure(buzzvm_t vm) {
+   buzzvm_lload(vm, 1);
+   buzzvm_type_assert(vm, 1, BUZZTYPE_TABLE);
+   buzzvm_lload(vm, 2);
+   buzzvm_type_assert(vm, 1, BUZZTYPE_CLOSURE);
+   return vm->state;
+}
+
+/*
+ * Calls f(key, value[, accum]) for each entry of t. t is at stack position
+ * tpos, f at fpos. If result is set, it gets what fun() decides.
+ */
+typedef void (*buzzobj_visit_f)(buzzvm_t vm, buzzval_t key, buzzval_t value, buzzval_t ret, buzzval_t* result);
+
+static void buzzobj_visit(buzzvm_t vm, uint32_t tpos, uint32_t fpos, int haveaccum, buzzobj_visit_f fun, buzzval_t* result) {
+   buzzval_t t = buzzvm_stack_val(vm, tpos);
+   buzztbl_int_t* tb = buzztbl_int(t.u.o);
+   uint32_t end = buzztbl_iter_begin(tb);
+   for(uint32_t i = 0; i < end && i < tb->nslots && vm->state == BUZZVM_STATE_READY; ++i) {
+      buzztbl_entry_t e = tb->entries[i];
+      if(e.key.type == BUZZTYPE_NIL) continue;
+      /* The accumulator, if any, is on the top of the stack */
+      buzzval_t accum = buzzval_nil();
+      if(haveaccum) {
+         accum = buzzvm_stack_val(vm, 1);
+         buzzvm_pop(vm);
+      }
+      buzzvm_pushv(vm, buzzvm_stack_val(vm, fpos - (haveaccum ? 1 : 0)));
+      buzzvm_pushv(vm, e.key);
+      buzzvm_pushv(vm, e.value);
+      if(haveaccum) buzzvm_pushv(vm, accum);
+      if(buzzvm_closure_call(vm, haveaccum ? 3 : 2) != BUZZVM_STATE_READY) break;
+      if(fun) fun(vm, e.key, e.value, buzzvm_stack_val(vm, 1), result);
+      if(!haveaccum) buzzvm_pop(vm);
+   }
+   buzztbl_iter_end(tb);
 }
 
 int buzzobj_foreach(buzzvm_t vm) {
-   /* Table and closure expected */
    buzzvm_lnum_assert(vm, 2);
-   /* Get table */
-   buzzvm_lload(vm, 1);
-   buzzvm_type_assert(vm, 1, BUZZTYPE_TABLE);
-   buzzobj_t t = buzzvm_stack_at(vm, 1);
-   /* Get closure */
-   buzzvm_lload(vm, 2);
-   buzzvm_type_assert(vm, 1, BUZZTYPE_CLOSURE);
-   buzzobj_t c = buzzvm_stack_at(vm, 1);
-   /* Go through the table element and apply the closure */
-   struct buzzobj_foreach_params p = { .vm = vm, .fun = c };
-   buzzdict_foreach(t->t.value, buzzobj_foreach_entry, &p);
+   if(buzzobj_table_and_closure(vm) != BUZZVM_STATE_READY) return vm->state;
+   buzzobj_visit(vm, 2, 1, 0, NULL, NULL);
+   if(vm->state != BUZZVM_STATE_READY) return vm->state;
    return buzzvm_ret0(vm);
 }
 
 /****************************************/
 /****************************************/
 
-struct buzzobj_map_params {
-   buzzvm_t vm;
-   buzzobj_t fun;
-   buzzdict_t result;
-};
-
-void buzzobj_map_entry(const void* key, void* data, void* params) {
-   /* Cast params */
-   struct buzzobj_map_params* p = (struct buzzobj_map_params*)params;
-   if(p->vm->state != BUZZVM_STATE_READY) return;
-   /* Save current stack size */
-   uint32_t ss = buzzvm_stack_top(p->vm);
-   /* Push closure and params (key and value) */
-   buzzvm_push(p->vm, p->fun);
-   buzzvm_push(p->vm, *(buzzobj_t*)key);
-   buzzvm_push(p->vm, *(buzzobj_t*)data);
-   /* Call closure */
-   p->vm->state = buzzvm_closure_call(p->vm, 2);
-   if(p->vm->state != BUZZVM_STATE_READY) return;
-   /* Make sure a value was returned */
-   if(buzzvm_stack_top(p->vm) <= ss) {
-      /* Error */
-      buzzvm_seterror(p->vm,
-                      BUZZVM_ERROR_STACK,
-                      "map(table,function) expects the function to return a value");
-      return;
-   }
-   /* Manage return value */
-   buzzobj_t r = buzzvm_stack_at(p->vm, 1);
-   if(r->o.type != BUZZTYPE_NIL) {
-      buzzdict_set(p->result, key, &r);
-   }
-   else {
-      buzzdict_remove(p->result, key);
-   }
-   /* Get rid of return value */
-   buzzvm_pop(p->vm);
+static void buzzobj_map_entry(buzzvm_t vm, buzzval_t key, buzzval_t value, buzzval_t ret, buzzval_t* result) {
+   buzzheap_account(vm, buzztbl_set(buzztbl_int(result->u.o), key, ret));
 }
 
 int buzzobj_map(buzzvm_t vm) {
-   /* Table and closure expected */
    buzzvm_lnum_assert(vm, 2);
-   /* Get table */
-   buzzvm_lload(vm, 1);
-   buzzvm_type_assert(vm, 1, BUZZTYPE_TABLE);
-   buzzobj_t t = buzzvm_stack_at(vm, 1);
-   /* Get closure */
-   buzzvm_lload(vm, 2);
-   buzzvm_type_assert(vm, 1, BUZZTYPE_CLOSURE);
-   buzzobj_t c = buzzvm_stack_at(vm, 1);
+   if(buzzobj_table_and_closure(vm) != BUZZVM_STATE_READY) return vm->state;
    /* Create a table as the return value */
-   buzzobj_t r = buzzheap_newobj(vm, BUZZTYPE_TABLE);
-   buzzvm_push(vm, r);
-   /* Go through the table element and apply the closure */
-   struct buzzobj_map_params p = {
-      .vm = vm,
-      .fun = c,
-      .result = r->t.value
-   };
-   buzzdict_foreach(t->t.value, buzzobj_map_entry, &p);
-   /* Return the table */
+   buzzval_t r = buzzval_obj(buzzheap_newtable(vm));
+   buzzvm_pushv(vm, r);
+   buzzobj_visit(vm, 3, 2, 0, buzzobj_map_entry, &r);
+   if(vm->state != BUZZVM_STATE_READY) return vm->state;
    return buzzvm_ret1(vm);
 }
 
 /****************************************/
 /****************************************/
-
-struct buzzobj_reduce_params {
-   buzzvm_t vm;
-   buzzobj_t fun;
-};
-
-void buzzobj_reduce_entry(const void* key, void* data, void* params) {
-   /* Cast params */
-   struct buzzobj_reduce_params* p = (struct buzzobj_reduce_params*)params;
-   if(p->vm->state != BUZZVM_STATE_READY) return;
-   /* Save and pop accumulator from the stack */
-   buzzobj_t accum = buzzvm_stack_at(p->vm, 1);
-   buzzvm_pop(p->vm);
-   /* Save current stack size */
-   uint32_t ss = buzzvm_stack_top(p->vm);
-   /* Push closure and params (key and value) */
-   buzzvm_push(p->vm, p->fun);
-   buzzvm_push(p->vm, *(buzzobj_t*)key);
-   buzzvm_push(p->vm, *(buzzobj_t*)data);
-   buzzvm_push(p->vm, accum);
-   /* Call closure */
-   p->vm->state = buzzvm_closure_call(p->vm, 3);
-   if(p->vm->state != BUZZVM_STATE_READY) return;
-   /* Make sure a value was returned */
-   if(buzzvm_stack_top(p->vm) <= ss)
-      /* Error */
-      buzzvm_seterror(p->vm,
-                      BUZZVM_ERROR_STACK,
-                      "reduce(table,function,accumulator) expects the function to return a value");
-}
 
 int buzzobj_reduce(buzzvm_t vm) {
-   /* Table, closure, and initial value expected */
    buzzvm_lnum_assert(vm, 3);
-   /* Get table */
-   buzzvm_lload(vm, 1);
-   buzzvm_type_assert(vm, 1, BUZZTYPE_TABLE);
-   buzzobj_t t = buzzvm_stack_at(vm, 1);
-   /* Get closure */
-   buzzvm_lload(vm, 2);
-   buzzvm_type_assert(vm, 1, BUZZTYPE_CLOSURE);
-   buzzobj_t c = buzzvm_stack_at(vm, 1);
-   /* Put initial accumulator value on the stack */
+   if(buzzobj_table_and_closure(vm) != BUZZVM_STATE_READY) return vm->state;
+   /* The accumulator goes on the top of the stack, and stays there */
    buzzvm_lload(vm, 3);
-   /* Go through the table element and apply the closure */
-   struct buzzobj_reduce_params p = { .vm = vm, .fun = c };
-   buzzdict_foreach(t->t.value, buzzobj_reduce_entry, &p);
-   /* The final value of the accumulator is on the stack */
+   buzzobj_visit(vm, 3, 2, 1, NULL, NULL);
+   if(vm->state != BUZZVM_STATE_READY) return vm->state;
    return buzzvm_ret1(vm);
 }
 
 /****************************************/
 /****************************************/
 
-struct buzzobj_filter_params {
-   buzzvm_t vm;
-   buzzobj_t fun;
-   buzzdict_t result;
-};
-
-void buzzobj_filter_entry(const void* key, void* data, void* params) {
-   /* Cast params */
-   struct buzzobj_filter_params* p = (struct buzzobj_filter_params*)params;
-   if(p->vm->state != BUZZVM_STATE_READY) return;
-   /* Save current stack size */
-   uint32_t ss = buzzvm_stack_top(p->vm);
-   /* Push closure and params (key and value) */
-   buzzvm_push(p->vm, p->fun);
-   buzzvm_push(p->vm, *(buzzobj_t*)key);
-   buzzvm_push(p->vm, *(buzzobj_t*)data);
-   /* Call closure */
-   p->vm->state = buzzvm_closure_call(p->vm, 2);
-   if(p->vm->state != BUZZVM_STATE_READY) return;
-   /* Make sure a value was returned */
-   if(buzzvm_stack_top(p->vm) <= ss) {
-      /* Error */
-      buzzvm_seterror(p->vm,
-                      BUZZVM_ERROR_STACK,
-                      "filter(table,predicate) expects the predicate to return a value");
-      return;
-   }
-   /* Add entry to the return table */
-   buzzobj_t retval = buzzvm_stack_at(p->vm, 1);
-   if(retval->o.type != BUZZTYPE_NIL &&
-      (retval->o.type != BUZZTYPE_INT ||
-       retval->i.value != 0)) {
-      buzzdict_set(p->result, key, data);
-   }
-   /* Get rid of return value */
-   buzzvm_pop(p->vm);
+static void buzzobj_filter_entry(buzzvm_t vm, buzzval_t key, buzzval_t value, buzzval_t ret, buzzval_t* result) {
+   if(buzzval_istrue(ret))
+      buzzheap_account(vm, buzztbl_set(buzztbl_int(result->u.o), key, value));
 }
 
 int buzzobj_filter(buzzvm_t vm) {
-   /* Table and closure expected */
    buzzvm_lnum_assert(vm, 2);
-   /* Get table */
-   buzzvm_lload(vm, 1);
-   buzzvm_type_assert(vm, 1, BUZZTYPE_TABLE);
-   buzzobj_t t = buzzvm_stack_at(vm, 1);
-   /* Get closure */
-   buzzvm_lload(vm, 2);
-   buzzvm_type_assert(vm, 1, BUZZTYPE_CLOSURE);
-   buzzobj_t c = buzzvm_stack_at(vm, 1);
+   if(buzzobj_table_and_closure(vm) != BUZZVM_STATE_READY) return vm->state;
    /* Create a table as the return value */
-   buzzobj_t r = buzzheap_newobj(vm, BUZZTYPE_TABLE);
-   buzzvm_push(vm, r);
-   /* Go through the table element and apply the closure */
-   struct buzzobj_filter_params p = {
-      .vm = vm,
-      .fun = c,
-      .result = r->t.value
-   };
-   buzzdict_foreach(t->t.value, buzzobj_filter_entry, &p);
-   /* Return the table */
+   buzzval_t r = buzzval_obj(buzzheap_newtable(vm));
+   buzzvm_pushv(vm, r);
+   buzzobj_visit(vm, 3, 2, 0, buzzobj_filter_entry, &r);
+   if(vm->state != BUZZVM_STATE_READY) return vm->state;
    return buzzvm_ret1(vm);
 }
 
 /****************************************/
 /****************************************/
 
-void buzzobj_serialize_tableelem(const void* key, void* data, void* params) {
-   buzzobj_serialize((buzzdarray_t)params, *(buzzobj_t*)key);
-   buzzobj_serialize((buzzdarray_t)params, *(buzzobj_t*)data);
-}
-
-void buzzobj_serialize(buzzdarray_t buf,
-                       const buzzobj_t data) {
-   buzzmsg_serialize_u8(buf, data->o.type);
-   switch(data->o.type) {
+static void buzzobj_serialize_val(buzzdarray_t buf, buzzval_t v) {
+   buzzmsg_serialize_u8(buf, (uint8_t)v.type);
+   switch(v.type) {
       case BUZZTYPE_NIL: {
          break;
       }
       case BUZZTYPE_INT: {
-         buzzmsg_serialize_u32(buf, data->i.value);
+         buzzmsg_serialize_u32(buf, (uint32_t)v.u.i);
          break;
       }
       case BUZZTYPE_FLOAT: {
-         buzzmsg_serialize_float(buf, data->f.value);
+         buzzmsg_serialize_float(buf, (float)v.u.f);
          break;
       }
       case BUZZTYPE_STRING: {
-         buzzmsg_serialize_string(buf, data->s.value.str);
+         buzzmsg_serialize_string(buf, v.u.o->s.value.str);
          break;
       }
       case BUZZTYPE_TABLE: {
-         buzzmsg_serialize_u8(buf, buzzdict_size(data->t.value));
-         buzzdict_foreach(data->t.value, buzzobj_serialize_tableelem, buf);
+         buzztbl_int_t* t = buzztbl_int(v.u.o);
+         buzzmsg_serialize_u8(buf, (uint8_t)t->pub.size);
+         for(uint32_t i = 0; i < t->nslots; ++i) {
+            if(t->entries[i].key.type == BUZZTYPE_NIL) continue;
+            buzzobj_serialize_val(buf, t->entries[i].key);
+            buzzobj_serialize_val(buf, t->entries[i].value);
+         }
          break;
       }
       case BUZZTYPE_CLOSURE: {
-         // TODO here we assume that the first and only element of the
-         // activation record is nil, which is true only for basic
-         // functions. For table closures, we currently have no check,
-         // so while table closures technically can pass the
-         // subsequent test, they cannot in fact be serialized
-         // correctly. More work is necessary to serialize the
-         // closures completely. The only supported cases are
-         // serializing a function and the test case in
-         // testmobilecode.bzz, which involves a table.
-         if(buzzdarray_size(data->c.value.actrec) == 1) {
-            buzzmsg_serialize_u8(buf, data->c.value.isnative);
-            buzzmsg_serialize_u32(buf, data->c.value.ref);
+         /*
+          * Only functions without values of their own can be sent: their
+          * code is all there is to them. See also D26 in the rewrite plan.
+          */
+         if(v.u.o->c.value.ncaps == 1) {
+            buzzmsg_serialize_u8(buf, v.u.o->c.value.isnative);
+            buzzmsg_serialize_u32(buf, (uint32_t)v.u.o->c.value.ref);
          }
          else {
             fprintf(stderr, "[TODO] %s:%d: can't serialize a nested closure\n", __FILE__, __LINE__);
@@ -581,92 +360,123 @@ void buzzobj_serialize(buzzdarray_t buf,
          break;
       }
       default:
-         fprintf(stderr, "[TODO] %s:%d Can't serialize an object of type %s\n", __FILE__, __LINE__, buzztype_desc[data->o.type]);
+         fprintf(stderr, "[TODO] %s:%d Can't serialize an object of type %s\n", __FILE__, __LINE__, buzztype_desc[v.type]);
    }
+}
+
+void buzzobj_serialize(buzzdarray_t buf,
+                       const buzzobj_t data) {
+   buzzobj_serialize_val(buf, buzzobj_val(data));
 }
 
 /****************************************/
 /****************************************/
 
-int64_t buzzobj_deserialize(buzzobj_t* data,
-                            buzzdarray_t buf,
-                            uint32_t pos,
-                            struct buzzvm_s* vm) {
-   int64_t p = pos;
+static int64_t buzzobj_deserialize_val(buzzval_t* data,
+                                       buzzdarray_t buf,
+                                       int64_t p,
+                                       buzzvm_t vm,
+                                       uint32_t depth) {
    uint8_t type;
    p = buzzmsg_deserialize_u8(&type, buf, p);
    if(p < 0) return -1;
-   *data = buzzheap_newobj(vm, type);
    switch(type) {
       case BUZZTYPE_NIL: {
+         *data = buzzval_nil();
          return p;
       }
       case BUZZTYPE_INT: {
-         return buzzmsg_deserialize_u32((uint32_t*)(&((*data)->i.value)), buf, p);
+         uint32_t x;
+         p = buzzmsg_deserialize_u32(&x, buf, p);
+         *data = buzzval_int((int32_t)x);
+         return p;
       }
       case BUZZTYPE_FLOAT: {
-         return buzzmsg_deserialize_float(&((*data)->f.value), buf, p);
+         float x;
+         p = buzzmsg_deserialize_float(&x, buf, p);
+         *data = buzzval_float(x);
+         return p;
       }
       case BUZZTYPE_STRING: {
          char* str;
          p = buzzmsg_deserialize_string(&str, buf, p);
          if(p < 0) return -1;
-         (*data)->s.value.sid = buzzstrman_register(vm->strings, str, 0);
-         (*data)->s.value.str = buzzstrman_get(vm->strings, (*data)->s.value.sid);
+         *data = buzzval_obj(buzzstrman_intern(vm->strings, str, 0));
          free(str);
          return p;
       }
       case BUZZTYPE_TABLE: {
+         if(depth >= BUZZTYPE_MAX_DEPTH) return -1;
          uint8_t size;
-         uint16_t i;
          p = buzzmsg_deserialize_u8(&size, buf, p);
          if(p < 0) return -1;
-         for(i = 0; i < size; ++i) {
-            buzzobj_t k;
-            buzzobj_t v;
-            p = buzzobj_deserialize(&k, buf, p, vm);
+         buzzobj_t t = buzzheap_newobj(vm, BUZZTYPE_TABLE);
+         *data = buzzval_obj(t);
+         for(uint16_t i = 0; i < size; ++i) {
+            buzzval_t k, v;
+            p = buzzobj_deserialize_val(&k, buf, p, vm, depth + 1);
             if(p < 0) return -1;
-            p = buzzobj_deserialize(&v, buf, p, vm);
+            p = buzzobj_deserialize_val(&v, buf, p, vm, depth + 1);
             if(p < 0) return -1;
-            buzzdict_set((*data)->t.value, &k, &v);
+            if(buzztbl_checkkey(&k) != BUZZTBL_KEY_OK) return -1;
+            buzzheap_account(vm, buzztbl_set(buzztbl_int(t), k, v));
          }
          return p;
       }
       case BUZZTYPE_CLOSURE: {
-         buzzobj_t nil = buzzheap_newobj(vm, BUZZTYPE_NIL);
-         buzzdarray_push((*data)->c.value.actrec, &nil);
-         p = buzzmsg_deserialize_u8(&((*data)->c.value.isnative), buf, p);
+         uint8_t isnative;
+         uint32_t ref;
+         p = buzzmsg_deserialize_u8(&isnative, buf, p);
          if(p < 0) return -1;
-         return buzzmsg_deserialize_u32((uint32_t*)(&((*data)->c.value.ref)), buf, p);
+         p = buzzmsg_deserialize_u32(&ref, buf, p);
+         if(p < 0) return -1;
+         buzzobj_t c = buzzheap_newclosure(vm, (int32_t)ref, isnative ? 1 : 0, 1);
+         buzzheap_pin(vm, c);
+         *data = buzzval_obj(c);
+         return p;
       }
       default:
-         fprintf(stderr, "[TODO] %s:%d Can't deserialize an object of type %s\n", __FILE__, __LINE__, buzztype_desc[type]);
          return -1;
    }
+}
+
+int64_t buzzobj_deserialize(buzzobj_t* data,
+                            buzzdarray_t buf,
+                            uint32_t pos,
+                            struct buzzvm_s* vm) {
+   buzzval_t v;
+   int64_t p = buzzobj_deserialize_val(&v, buf, pos, vm, 0);
+   if(p < 0) {
+      *data = buzzheap_newobj(vm, BUZZTYPE_NIL);
+      return -1;
+   }
+   /* The objects go into structures that outlast the current C function */
+   *data = buzzheap_keep(vm, buzzvm_val2obj(vm, v));
+   return p;
 }
 
 /****************************************/
 /****************************************/
 
-#define make_buzzobj_closure_is(TYPE)                               \
+#define make_buzzobj_closure_is(TYPE, UTYPE)                        \
    int buzzobj_closure_is ## TYPE(buzzvm_t vm) {                    \
       /* Make sure there's a parameter */                           \
       buzzvm_lnum_assert(vm, 1);                                    \
       /* Get parameter */                                           \
       buzzvm_lload(vm, 1);                                          \
       /* Push return value */                                       \
-      buzzvm_pushi(vm, buzzobj_is ## TYPE(buzzvm_stack_at(vm, 1))); \
+      buzzvm_pushi(vm, buzzvm_stack_type(vm, 1) == BUZZTYPE_ ## UTYPE); \
       /* Return it */                                               \
       return buzzvm_ret1(vm);                                       \
    }
 
-make_buzzobj_closure_is(nil);
-make_buzzobj_closure_is(int);
-make_buzzobj_closure_is(float);
-make_buzzobj_closure_is(string);
-make_buzzobj_closure_is(table);
-make_buzzobj_closure_is(closure);
-make_buzzobj_closure_is(userdata);
+make_buzzobj_closure_is(nil, NIL);
+make_buzzobj_closure_is(int, INT);
+make_buzzobj_closure_is(float, FLOAT);
+make_buzzobj_closure_is(string, STRING);
+make_buzzobj_closure_is(table, TABLE);
+make_buzzobj_closure_is(closure, CLOSURE);
+make_buzzobj_closure_is(userdata, USERDATA);
 
 /****************************************/
 /****************************************/

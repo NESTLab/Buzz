@@ -1,5 +1,4 @@
 # Changing the values of a table while visiting it
-#@ xfail M3 elements are skipped or visited twice
 t = {}
 i = 0
 while(i < 30) { t[i] = 0 i = i + 1 }
