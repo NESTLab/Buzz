@@ -77,7 +77,8 @@ because it captures itself as `nil`.
 - **Breaks:** scripts that reassign a variable after capturing it and rely on the old value, such as
   `while(i < 3) { fs[i] = function() { return i } i = i + 1 }` (today 0 1 2, after 3 3 3).
 - **Mitigation:** `for(var i = ...)` gets a fresh `i` on each iteration. The compiler can detect every affected capture
-  exactly, so `bzzc --migrate` will list them. `bzzc --std=1` keeps the old copying.
+  exactly, so `bzzc --migrate` will list them. ~~`bzzc --std=1` keeps the old copying.~~ `--std=1` only gives back
+  the five words (M2 decision, 2026-12-20); `--target=classic` copies, and refuses the captures that need sharing (M3).
 - **Recommendation: yes.** This is the most surprising part of the language today.
 
 ### D2. `0.0` is false (changes behavior)
@@ -453,10 +454,10 @@ Notes from M2:
 
 ### M3. VM core (about 6,700 lines; replaces about 3,700)
 
-- [ ] Values, heap, strings, tables, frames, errors, bytecode format and loader (D4, D6, D7).
-- [ ] The bytecode carries the fingerprint (D4, 5.1). The loader checks it and refuses damaged bytecode; for today's
+- [ ] Values, heap, strings, tables, frames, errors, bytecode format and loader (D4, D6, D7). All but the errors of step 4.
+- [x] The bytecode carries the fingerprint (D4, 5.1). The loader checks it and refuses damaged bytecode; for today's
       `.bo` files it computes it.
-- [ ] Captures by reference (D1), `0.0` (D2).
+- [x] Captures by reference (D1), `0.0` (D2).
 - [ ] The existing libraries and swarm code run on top through the public C API.
 - [ ] Pause and resume at any instruction, also inside `foreach` and similar functions (D19).
 - [ ] `failsafe()` (D16). Recording a run, and a minimal `bzzreplay` that repeats it and compares (D17).
@@ -476,7 +477,7 @@ M3 goes in seven steps, each ending with all tests passing:
 1. New core under today's bytecode: values, heap and collector, strings, tables, frames, interpreter for the 47
    opcodes of today, the `buzzobj_t` layer, D6, the VM bugs of section 7. Benchmark. **Done** (notes below).
 2. New `.bo` format, loader, fingerprint and bytecode check (D4); captures by reference (D1): new opcodes, compiler,
-   `--target=classic`, `bzzasm`/`bzzdeasm`; the lambda that reads an extra argument.
+   `--target=classic`, `bzzasm`/`bzzdeasm`; the lambda that reads an extra argument. **Done** (notes below).
 3. No C between script functions: `foreach` and the others are resumed by the VM; pause and resume (D19).
 4. Errors with file, line and trace, `buzzvm_clear_error()`, `failsafe()` (D16), step length (D22), limits (D23).
    Errors get kinds that fit: until then, division by zero and bad table keys say "type mismatch".
@@ -538,6 +539,56 @@ Notes from M3, step 1:
   "(no message)", `testtable` (insertion order instead of hash order), and `shape_buzz`, which no longer times out.
   ARGoS: 30 foot-bots for 300 steps with neighbors, stigmergy, swarms and listeners, without errors. With a broadcast
   at every step, stigmergy messages never leave the queue; that is the old queue order, for M5.
+
+Notes from M3, step 2:
+
+- **New files:** `buzzbcode.h` (public) and `buzzbcode.c`: reading, checking and writing bytecode. Changed: the
+  compiler (`buzzc_resolve.c`, `buzzc_gen.c`), `buzzvm.c`, `buzzheap.c`, `buzzasm.c`, `buzzdebug.c`.
+- **Format (D4):** magic `00 00 'B' 'Z'`, version 2, the fingerprint, then the function table (entry, parameters,
+  local slots, stack size, and the slot of each capture in the function that creates the closure), then today's
+  layout (strings, code), which is all a version 1 file holds. Addresses count from the start of that part, so the
+  `.bdb` format does not change; its fingerprint is the one in the header. The table is documented in
+  `assembler.md` and `buzzbcode.h`.
+- **New opcodes:** 47 `lcell n` (slot `n` becomes a cell holding the value on the stack) and 48 `closure n` (a
+  closure of function `n` of the table; slot 0, `self`, is always captured). `lload` and `lstore` go through a cell.
+  A cell is an internal heap type: scripts and the C API never see one.
+- **D1 in the compiler:** each function has its own slots: `self`, the captures, the parameters, the variables. A
+  captured variable gets a cell only when something can change it after the closure is made: it is assigned after its
+  declaration (outside the step of its own `for(var ...)`), or it is captured before it has its value (a recursive
+  lambda, a default that uses a later parameter). The others are copied, as in Buzz 1, which keeps most closures as
+  cheap as today. The variable of `for(var ...)` gets a new cell at each iteration, before the step runs; a `var` in a
+  loop body gets a new cell each time it is declared. Local named functions can call themselves now.
+- **The lambda that reads an extra argument:** a closure of the table drops the arguments beyond its parameters.
+- **`--target=classic`** writes today's layout, opcodes 0-46 only, with today's slot numbering (a lambda sees all the
+  slots of its parent), so `.bo` and `.bdb` are byte for byte those of step 1 for all 125 scripts that both compile. It
+  refuses, with an error that names the variable, a capture that would need a cell. Only two scripts of the repository
+  are refused, both correctly: the D1 test and a compound assignment test that changes a captured counter. With this
+  target an extra argument still shifts the lambda's parameters, as in Buzz 1.
+- **`--std=1` does not copy** (it only gives back the five words, as decided in M2). Copying is a property of the
+  bytecode, so it belongs to the target; one compiler mode that copies for the new VM would be a third behavior to test
+  and document, for scripts that `--target=classic` either runs the same or refuses. `--migrate` lists the captures
+  that change.
+- **The check at load time** (`buzzbcode_read()`): the fingerprint; a linear decode (known opcodes, complete
+  instructions, no new opcodes in version 1); jump targets, function entries and `pushcn`/`pushl` addresses at
+  instruction starts; then an abstract run from the global code, every function of the table and every
+  `pushcn`/`pushl` target: the same stack depth on all paths, no underflow, `callc`/`calls` right after the `pushi` of
+  the argument count, string ids, slots and captures in range, no path off the end. The stack size of each function is
+  computed by `buzzbcode_write()`, and the check refuses a smaller one. Errors are `BUZZVM_ERROR_BCODE` with a message.
+  The interpreter dropped the bounds checks of jump targets and arguments, and the check of `pc` at every
+  instruction: `pc` is checked against the bitmap of checked instructions only where it comes from data (a call, a
+  return). The checks of stack and slot capacity stay, because C code can change the stack between instructions.
+- **`bzzasm`/`bzzdeasm`:** `.version 2` and `.fun @entry params slots captures...`; without `.version 2`, `bzzasm`
+  writes version 1. `bzzdeasm` prints the table and the fingerprint.
+- **Checks:** all 125 tests pass, also with the sanitizers; `fuzz/bytecode` lost its `knownbug` line, and now damages
+  bytecode of both versions and gives most damaged version 2 files a correct fingerprint, so that the check of the code
+  sees the damage (7,000 inputs, 4,000 of them with the sanitizers, no crash). Damaged bytecode that passes the check
+  can loop forever (`lload 1` becoming `lload 96` gives `nil < 3`, which is true): about one input in 1,300. Until step
+  4 limits instructions, the fuzzer counts these hangs without failing; step 4 makes them fail again. New tests: `closures_shared`,
+  `target_classic`, `compile_classic_errors`, the version 1 cases of `capi/compiler`. Every script, compiled with each
+  target and run on the new VM, prints the same, except `bug_extra_arguments_lambda`. Scripts compiled by the Buzz 1
+  compiler (tag `buzz-classic`) load and run; they print what they printed with the step 1 VM, except the fixed bugs.
+  The only Buzz 1 file the check refuses is the bytecode of an empty script, which ends with `nop` and no `done`: the
+  old VM stopped it with "pc out of range" too. Speed is that of step 1.
 
 ### M4. Libraries and language, part 2 (about 2,500 lines)
 

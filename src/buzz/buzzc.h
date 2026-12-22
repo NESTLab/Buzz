@@ -129,6 +129,22 @@ extern "C" {
                                  int std);
 
    /**
+    * Sets the VM the bytecode is for.
+    * - "buzz2" (the default): bytecode of version 2, with a header and the instructions of
+    *   Buzz 2 (see buzzbcode.h).
+    * - "classic": bytecode of Buzz 1, for the VMs of Buzz 1 and BittyBuzz. Closures get a copy
+    *   of the variables of the function that creates them, as in Buzz 1, so a script where a
+    *   closure must see a later change of a variable (D1) gives an error. A function that gets
+    *   more arguments than it has parameters passes them on to the closures it creates, as in
+    *   Buzz 1.
+    * @param c The compiler.
+    * @param target The name of the target.
+    * @return 1 on success, 0 if the target is unknown.
+    */
+   extern int buzzc_set_target(buzzc_t c,
+                               const char* target);
+
+   /**
     * Sets whether warnings are reported (the default). Errors are always reported.
     * @param c The compiler.
     * @param on 1 to report warnings, 0 not to.

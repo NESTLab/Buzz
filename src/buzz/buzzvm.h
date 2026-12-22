@@ -54,7 +54,8 @@ extern "C" {
       BUZZVM_ERROR_FLIST,    ///< Function call id out of range
       BUZZVM_ERROR_TYPE,     ///< Type mismatch
       BUZZVM_ERROR_STRING,   ///< Unknown string id
-      BUZZVM_ERROR_SWARM     ///< Unknown swarm id
+      BUZZVM_ERROR_SWARM,    ///< Unknown swarm id
+      BUZZVM_ERROR_BCODE     ///< The bytecode is not valid, see buzzbcode_read()
    } buzzvm_error;
 
    /**
@@ -121,6 +122,11 @@ extern "C" {
       BUZZVM_INSTR_JUMP,     ///< Set PC to argument
       BUZZVM_INSTR_JUMPZ,    ///< Set PC to argument if stack top is zero or nil, pop operand
       BUZZVM_INSTR_JUMPNZ,   ///< Set PC to argument if stack top is neither zero nor nil, pop operand
+      /*
+       * Opcodes of Buzz 2, only in bytecode of version 2 (see buzzbcode.h)
+       */
+      BUZZVM_INSTR_LCELL,    ///< Pop a value; the local variable at given position becomes a new shared cell holding it
+      BUZZVM_INSTR_CLOSURE,  ///< Push a closure of the function at given position of the function table, with its captures
       BUZZVM_INSTR_COUNT     ///< Used to count how many instructions have been defined
    } buzzvm_instr;
 
@@ -255,6 +261,11 @@ extern "C" {
    /**
     * Sets the bytecode in the VM.
     * The passed buffer cannot be deleted until the VM is done with it.
+    * Both versions of the bytecode are accepted (see buzzbcode.h). The bytecode is checked
+    * first: damaged or invalid bytecode gives the error BUZZVM_ERROR_BCODE, with a message
+    * that says what is wrong.
+    * After this call, vm->bcode and vm->bcode_size refer to the code part, where the offsets
+    * of the debug information start.
     * @param vm The VM data.
     * @param bcode_size The size (in bytes) of the bytecode.
     * @param bcode The bytecode buffer.
@@ -264,6 +275,15 @@ extern "C" {
    extern int buzzvm_set_bcode(buzzvm_t vm,
                                const uint8_t* bcode,
                                uint32_t bcode_size);
+
+   /**
+    * The fingerprint of the bytecode given to buzzvm_set_bcode(): the one it carries, or for
+    * bytecode of Buzz 1 the hash of the whole file. The debug information of the same script
+    * has the same fingerprint.
+    * @param vm The VM data.
+    * @return The fingerprint, or 0 if no bytecode was loaded.
+    */
+   extern uint64_t buzzvm_fingerprint(buzzvm_t vm);
 
    /**
     * Processes the input message queue.

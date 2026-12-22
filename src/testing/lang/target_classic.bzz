@@ -1,0 +1,23 @@
+# --target=classic: bytecode of Buzz 1, where closures copy the variables they use
+#@ bzzc --target=classic
+#@ warnings
+fs = {}
+# The variable of for(var ...), changed only by the next step, is copied
+function for_loop() {
+  for(var i = 0, i < 3, i = i + 1) fs[i] = function() { return i }
+}
+for_loop()
+log(fs[0](), " ", fs[1](), " ", fs[2]())
+# A variable that never changes after its declaration is copied
+function make(n) { var k = n * 2 return function(x) { return x + k } }
+log(make(5)(1))
+obj = { .v = 3, .m = function() { var f = function() { return self.v } return f() } }
+log(obj.m())
+# As in Buzz 1, extra arguments shift the parameters of the closures
+function extra(a) { var g = function(x) { return x } return g(42) }
+log(extra(1, 2, 3))
+#> target_classic.bzz:18:5: warning: extra() takes 1 argument, but this call gives 3
+#> 0 1 2
+#> 11
+#> 3
+#> 3

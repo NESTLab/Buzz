@@ -1,4 +1,5 @@
 #include "buzzdebug.h"
+#include "buzzbcode.h"
 #include "buzzasm.h"
 #include "buzzvm_int.h"
 #include <stdio.h>
@@ -453,12 +454,9 @@ uint32_t buzzdebug_locals_at(buzzdebug_t dbg,
 
 uint64_t buzzdebug_fingerprint_bcode(const uint8_t* bcode,
                                      uint32_t size) {
-   uint64_t h = 14695981039346656037ull;
-   for(uint32_t i = 0; i < size; ++i) {
-      h ^= bcode[i];
-      h *= 1099511628211ull;
-   }
-   return h;
+   if(buzzbcode_version(bcode, size) == 2 && size >= BUZZBCODE_FINGERPRINT_END)
+      return buzzbcode_fnv1a(bcode + BUZZBCODE_FINGERPRINT_END, size - BUZZBCODE_FINGERPRINT_END);
+   return buzzbcode_fnv1a(bcode, size);
 }
 
 /****************************************/

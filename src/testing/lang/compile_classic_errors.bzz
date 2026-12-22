@@ -1,0 +1,20 @@
+# --target=classic refuses closures that must see a later change of a variable
+#@ compile-error
+#@ bzzc --target=classic
+function counter() {
+  var n = 0
+  return function() { n = n + 1 return n }
+}
+function loop() {
+  var i = 0
+  var fs = {}
+  while(i < 3) { fs[i] = function() { return i } i = i + 1 }
+  return fs
+}
+function recursive() {
+  var fact = function(k) { if(k < 2) return 1 return k * fact(k - 1) }
+  return fact(5)
+}
+#> compile_classic_errors.bzz:5:7: error: 'n' is used by a function created inside this one, and it changes after that: --target=classic copies variables into functions, as Buzz 1 does, so the function would not see the change
+#> compile_classic_errors.bzz:9:7: error: 'i' is used by a function created inside this one, and it changes after that: --target=classic copies variables into functions, as Buzz 1 does, so the function would not see the change
+#> compile_classic_errors.bzz:15:58: error: 'fact' gets its value after this function is created: --target=classic copies variables into functions, as Buzz 1 does, so 'fact' would be nil here

@@ -1,0 +1,88 @@
+# D1: what closures share, and what they copy
+#@ warnings
+# A variable that changes after the closure is made is shared
+fs = {}
+function while_loop() {
+  var i = 0
+  while(i < 3) { fs[i] = function() { return i } i = i + 1 }
+}
+while_loop()
+log(fs[0](), " ", fs[1](), " ", fs[2]())
+# The variable of for(var ...) is a new one at each iteration
+function for_loop() {
+  for(var i = 0, i < 3, i = i + 1) fs[i] = function() { return i }
+}
+for_loop()
+log(fs[0](), " ", fs[1](), " ", fs[2]())
+# ... also when the body changes it: each closure sees its own iteration
+gs = {}
+function for_body() {
+  for(var i = 0, i < 30, i = i + 1) { gs[size(gs)] = function() { return i } i = i + 9 }
+}
+for_body()
+log(gs[0](), " ", gs[1](), " ", gs[2]())
+# ... and a closure made in the next step sees the variable of the next iteration
+hs = {}
+function step(f) { hs[size(hs)] = f return f() + 1 }
+function for_next() {
+  for(var i = 0, i < 3, i = step(function() { return i })) { }
+}
+for_next()
+log(hs[0](), " ", hs[1](), " ", hs[2]())
+# A variable declared in a loop is a new one at each iteration
+function loop_var() {
+  var r = {}
+  var k = 0
+  while(k < 3) { var v = k r[k] = function() { v = v + 100 return v } k = k + 1 }
+  log(r[0](), " ", r[1](), " ", r[0]())
+}
+loop_var()
+# Through two levels of functions
+function outer() {
+  var x = 1
+  var mid = function() { return function() { return x } }
+  x = 5
+  return mid()()
+}
+log(outer())
+# Parameters, and default values that use later parameters
+function param(n) { var get = function() { return n } n = n * 2 return get() }
+log(param(4))
+function defaults(a = function() { return b }, b = 2) { return a() }
+log(defaults(), " ", defaults(nil, 7))
+# Extra arguments don't reach the closures
+function extra(a) { var g = function(x) { return a + x } return g(1) }
+log(extra(10, 20, 30))
+# A block that reuses the slot of a shared variable leaves it alone
+function blocks() {
+  var t = {}
+  if(1) { var a = 1 t.a = function() { return a } a = 2 }
+  if(1) { var b = 7 b = b + 1 }
+  return t.a()
+}
+log(blocks())
+# self in a nested function is that of the function that made it
+obj = { .v = 3, .m = function() { var f = function() { return self.v } return f() } }
+log(obj.m())
+# Values that never change are copied; clones share what closures share
+function counter() {
+  var n = 0
+  return { .up = function() { n = n + 1 return n } }
+}
+c1 = counter()
+c2 = clone(c1)
+c1.up()
+log(c2.up())
+#> closures_shared.bzz:55:5: warning: extra() takes 1 argument, but this call gives 3
+#> 3 3 3
+#> 0 1 2
+#> 9 19 29
+#> 1 2 3
+#> 100 101 200
+#> 5
+#> 8
+#> 2 7
+#> 11
+#> 2
+#> 3
+#> 2

@@ -100,8 +100,9 @@ code, the names are global variables, as with `var`.
 `break` leaves the innermost `while` or `for` loop. `continue` goes to its next iteration; in a `for` loop, it runs the
 step first. Both can only be used in a loop of the same function: not in a function created inside the loop.
 
-`for(var i = 0, i < n, i += 1)` declares `i` for the loop only. `for(i = 0, i < n, i += 1)` uses the variable `i` that
-exists outside the loop, or the global variable `i`.
+`for(var i = 0, i < n, i += 1)` declares `i` for the loop only, and each iteration has its own `i`, which starts with
+the value the previous one had at the end of the body: a function created in the body sees the `i` of its iteration.
+`for(i = 0, i < n, i += 1)` uses the variable `i` that exists outside the loop, or the global variable `i`.
 
 ### Default parameters
 
@@ -109,7 +110,8 @@ A parameter can have a default value: `function f(x, gain = 1.0)`. The default i
 `nil`, and it is computed at each call, so it can use the parameters before it: `function box(w, h = w)`. Once a
 parameter has a default, the parameters after it need one too.
 
-A missing argument without a default is `nil`; an extra argument is ignored.
+A missing argument without a default is `nil`; an extra argument is ignored. (With `bzzc --target=classic`, as in
+Buzz 1, the extra arguments shift the parameters of the lambdas that the function creates.)
 
 ## Operators
 
@@ -159,11 +161,26 @@ The bitwise and shift operators bind tighter than arithmetic, as in Buzz 1: `-2 
   block that declares it. A function can't declare the same name twice.
 * A name that is not a local variable is global: assigning it sets a global variable.
 * Each function has the local variable `self` (see the [API](../api.md)).
-* A lambda gets a copy of the local variables of the function that creates it, as they are when it is created. Its
-  parameters and its `var` can have the names of these variables, and hide them.
-* `function name() {}` in a function declares the local variable `name`, as `var name = function() {}` does. Like a
-  lambda, it gets a copy of the variables around it before it has its value, so it can't call itself; the compiler warns.
-  In a block of the global code, such as the body of an `if`, `function name() {}` is an error.
+* A lambda uses the local variables of the functions around it as variables, not as values copied when it is created:
+  when the lambda or the function changes one, both see the change, also after the function has returned.
+
+  ```
+  function counter() {
+    var n = 0
+    return { .up = function() { n = n + 1  return n } }
+  }
+  ```
+
+  A `var` in a loop is a new variable at each iteration, and so is the variable of `for(var ...)`. A `while` loop that
+  changes a variable of the function changes the same variable for all the lambdas it created:
+  `while(i < 3) { fs[i] = function() { return i }  i = i + 1 }` gives three lambdas that all return 3. The parameters
+  and the `var` of a lambda can have the names of the variables around it, and hide them.
+* `function name() {}` in a function declares the local variable `name`, as `var name = function() {}` does, so the
+  function can call itself. In a block of the global code, such as the body of an `if`, `function name() {}` is an
+  error.
+* In Buzz 1, and with `bzzc --target=classic`, a lambda gets a copy of the local variables of the function that creates
+  it, as they are when it is created. `--target=classic` refuses a script where a lambda would need to see a later
+  change, and `bzzc --migrate` lists the variables concerned.
 * `return` is allowed only in a function.
 
 ## Included files

@@ -1,5 +1,4 @@
 # D1: closures share the variables of their parent
-#@ xfail M3 closures get a copy
 #@ warnings
 function f() {
   var n = 0
@@ -25,8 +24,6 @@ c = counter()
 c.up()
 c.up()
 log(c.get())
-#> new_capture_by_reference.bzz:11:58: warning: 'fact' is nil here: a function gets a copy of the variables around it when it is created, and 'fact' gets its value after that
-#> new_capture_by_reference.bzz:16:46: warning: 'fib' is nil here: a function gets a copy of the variables around it when it is created, and 'fib' gets its value after that
 #> 3
 #> 120
 #> 55

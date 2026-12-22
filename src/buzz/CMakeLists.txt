@@ -30,7 +30,8 @@ add_library(buzz SHARED
   buzzio.h buzzio.c
   buzzstring.h buzzstring.c
   buzzutils.h buzzutils.c
-  buzzvm.h buzzvm_int.h buzzvm.c)
+  buzzvm.h buzzvm_int.h buzzvm.c
+  buzzbcode.h buzzbcode.c)
 target_link_libraries(buzz m GSL::gsl GSL::gslcblas)
 install(TARGETS buzz LIBRARY DESTINATION lib)
 install(DIRECTORY . DESTINATION include/buzz FILES_MATCHING PATTERN "*.h"

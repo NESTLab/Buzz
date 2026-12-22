@@ -25,6 +25,7 @@
  */
 
 #include "buzzvm.h"
+#include "buzzbcode.h"
 #include <stddef.h>
 #include <string.h>
 
@@ -92,10 +93,34 @@ typedef struct buzzhobj_s {
 typedef struct buzzclo_s {
    buzzgc_t gc;
    union buzzobj_u obj;
+   uint32_t fn;       /* its function in the function table, or BUZZCLO_NOFN */
    buzzval_t caps[];
 } buzzclo_t;
 
 #define buzzclo_of(OBJ) ((buzzclo_t*)((char*)(OBJ) - offsetof(buzzclo_t, obj)))
+
+/* A closure that is not in the function table: C functions, and bytecode of version 1 */
+#define BUZZCLO_NOFN UINT32_MAX
+
+/*
+ * A cell: a local variable that closures share (D1). Cells are only in local slots and in
+ * the captures of closures; lload and buzzvm_lload() give their value, so scripts and C code
+ * never see them.
+ */
+#define BUZZTYPE_CELL 7
+
+typedef struct buzzcell_s {
+   buzzgc_t gc;
+   union buzzobj_u obj; /* type BUZZTYPE_CELL */
+   buzzval_t val;
+} buzzcell_t;
+
+#define buzzcell_of(OBJ) ((buzzcell_t*)((char*)(OBJ) - offsetof(buzzcell_t, obj)))
+
+/* The value of a local slot: a cell gives the value it holds */
+static inline buzzval_t buzzval_deref(buzzval_t v) {
+   return BUZZ_UNLIKELY(v.type == BUZZTYPE_CELL) ? buzzcell_of(v.u.o)->val : v;
+}
 
 /****************************************/
 /* Tables                               */
@@ -220,6 +245,8 @@ typedef struct buzzvm_int_s {
    buzzobj_t* pins;
    uint32_t npins, pincap;
    uint32_t cdepth;   /* C functions and library code running */
+   /* The bytecode, as buzzbcode_read() checked it */
+   buzzbcode_t bc;
    /* Registered C functions */
    buzzvm_funp* flist;
    uint32_t nfuncs, flcap;
@@ -236,6 +263,12 @@ typedef struct buzzvm_int_s {
 } buzzvm_int_t;
 
 #define VMI(VM) ((buzzvm_int_t*)(VM))
+
+/* 1 if an instruction checked at load time starts at pc */
+static inline int buzzvm_checked(buzzvm_int_t* v, int32_t pc) {
+   return pc >= 0 && (uint32_t)pc < v->bc.code_size && v->bc.checked &&
+          ((v->bc.checked[(uint32_t)pc >> 3] >> ((uint32_t)pc & 7)) & 1);
+}
 
 /* Values <-> objects */
 extern buzzobj_t buzzvm_val2obj(buzzvm_t vm, buzzval_t v);
@@ -269,7 +302,11 @@ static inline void buzzvm_tmp_leave(buzzvm_t vm, const uint32_t* mark) {
 /* Keeps an object alive until the current C function returns */
 extern void buzzheap_pin(buzzvm_t vm, buzzobj_t o);
 extern void* buzzheap_alloc(buzzvm_t vm, uint16_t type, size_t size);
+/* A closure; one of Buzz code gets its function of the table, if its entry is one */
 extern buzzobj_t buzzheap_newclosure(buzzvm_t vm, int32_t ref, uint8_t isnative, uint32_t ncaps);
+/* A copy of a closure, sharing its captures */
+extern buzzobj_t buzzheap_copyclosure(buzzvm_t vm, buzzobj_t c);
+extern buzzobj_t buzzheap_newcell(buzzvm_t vm, buzzval_t v);
 extern buzzobj_t buzzheap_newtable(buzzvm_t vm);
 /* Keeps a value beyond the current C function: boxes nil and numbers */
 extern buzzobj_t buzzheap_keep(buzzvm_t vm, buzzobj_t o);

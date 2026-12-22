@@ -256,20 +256,28 @@ typedef struct buzzc_node_s* buzzc_node_t;
 struct buzzc_sym_s {
    const char* name;
    uint32_t len;
-   /** Position in the activation record */
+   /** Its local slot in the function that declares it */
    uint32_t slot;
    /** The function that declares it */
    struct buzzc_fun_s* fun;
-   /** 1 if assigned after its declaration */
+   /** 1 if assigned after its declaration, apart from the next step of for(var ...) */
    uint8_t assigned;
+   /** 1 if assigned in the next step of the for(var ...) that declares it */
+   uint8_t nextassigned;
    /** 1 if a nested function uses it */
    uint8_t captured;
+   /** 1 if a function created in the next step of its for(var ...) uses it */
+   uint8_t nextcaptured;
    /** 1 if its value is read somewhere */
    uint8_t read;
    /** 1 for a parameter, 2 for a temporary that the script can't name */
    uint8_t kind;
-   /** 1 while its initial value is being computed */
+   /** 1 while its initial value is being computed; 2 if a nested function used it then */
    uint8_t initializing;
+   /** 1 if closures share it through a cell (D1): see buzzc_resolve_function() */
+   uint8_t cell;
+   /** The scope that declares it */
+   struct buzzc_scope_s* scope;
    buzzc_pos_t pos;
    /** Code generation: label where it comes into existence, and where it stops */
    uint32_t lab_from;
@@ -282,6 +290,8 @@ struct buzzc_scope_s {
    struct buzzc_scope_s* parent;
    struct buzzc_fun_s* fun;
    BUZZC_VEC(buzzc_sym_t) syms;
+   /** 1 while the next step of the for(var ...) that declares the scope is resolved */
+   uint8_t innext;
 };
 typedef struct buzzc_scope_s* buzzc_scope_t;
 
@@ -290,10 +300,14 @@ struct buzzc_fun_s {
    buzzc_node_t node;
    /** The enclosing function, NULL if the function is defined in the global scope */
    struct buzzc_fun_s* parent;
-   /** Slots copied from the parent when the closure is made */
+   /** --target=classic: slots copied from the parent when the closure is made */
    uint32_t base;
    /** Slots in use during resolution */
    uint32_t nslots;
+   /** Most slots in use at once, then the number of local slots of the function */
+   uint32_t nlocals;
+   /** Position in the function table (code generation) */
+   uint32_t index;
    /** Variables of enclosing functions that are visible inside */
    BUZZC_VEC(buzzc_sym_t) inherited;
    /** Variables of enclosing functions that the function uses */
@@ -377,6 +391,8 @@ struct buzzc_s {
    int migrate;
    /** 1 to report warnings (default) */
    int warnings;
+   /** 1 for --target=classic: bytecode for the VM of Buzz 1 */
+   int classic;
    /** Robot descriptions, as given */
    BUZZC_VEC(char*) robotfiles;
    /*
@@ -407,6 +423,8 @@ struct buzzc_s {
    uint32_t nlabels;
    BUZZC_VEC(struct buzzc_dbgfun_s) dbgfuns;
    BUZZC_VEC(struct buzzc_dbglocal_s) dbglocals;
+   /** The function table, in order */
+   BUZZC_VEC(buzzc_fun_t) funs;
    /**
     * Results
     */

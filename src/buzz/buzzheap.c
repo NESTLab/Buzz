@@ -56,7 +56,35 @@ buzzobj_t buzzheap_newclosure(buzzvm_t vm,
    c->obj.c.value.ref = ref;
    c->obj.c.value.isnative = isnative;
    c->obj.c.value.ncaps = ncaps;
+   c->fn = BUZZCLO_NOFN;
+   if(isnative) {
+      buzzvm_int_t* v = VMI(vm);
+      for(uint32_t f = 0; f < v->bc.nfuns; ++f) {
+         if(v->bc.funs[f].entry == (uint32_t)ref) {
+            c->fn = f;
+            break;
+         }
+      }
+   }
    for(uint32_t i = 0; i < ncaps; ++i) c->caps[i] = buzzval_nil();
+   return &c->obj;
+}
+
+buzzobj_t buzzheap_copyclosure(buzzvm_t vm,
+                               buzzobj_t o) {
+   uint32_t ncaps = o->c.value.ncaps;
+   buzzclo_t* c = (buzzclo_t*)buzzheap_alloc(vm, BUZZTYPE_CLOSURE,
+                                             sizeof(buzzclo_t) + ncaps * sizeof(buzzval_t));
+   c->obj.c.value = o->c.value;
+   c->fn = buzzclo_of(o)->fn;
+   memcpy(c->caps, buzzclo_of(o)->caps, ncaps * sizeof(buzzval_t));
+   return &c->obj;
+}
+
+buzzobj_t buzzheap_newcell(buzzvm_t vm,
+                           buzzval_t v) {
+   buzzcell_t* c = (buzzcell_t*)buzzheap_alloc(vm, BUZZTYPE_CELL, sizeof(buzzcell_t));
+   c->val = v;
    return &c->obj;
 }
 
@@ -147,10 +175,9 @@ struct clonework_s {
 };
 
 static buzzobj_t buzzheap_clone_closure(buzzvm_t vm, buzzobj_t o, struct clonemap_s* m) {
-   buzzclo_t* c = buzzclo_of(o);
-   buzzobj_t x = buzzheap_newclosure(vm, o->c.value.ref, o->c.value.isnative, o->c.value.ncaps);
+   /* The captured variables are shared, as with any copy of a function */
+   buzzobj_t x = buzzheap_copyclosure(vm, o);
    buzzclo_t* cx = buzzclo_of(x);
-   for(uint32_t i = 0; i < o->c.value.ncaps; ++i) cx->caps[i] = c->caps[i];
    /* A method of a table being cloned works on the clone */
    if(m && cx->caps[0].type == BUZZTYPE_TABLE) {
       buzzobj_t t = clonemap_get(m, cx->caps[0].u.o);
@@ -278,7 +305,7 @@ void buzzheap_obj_mark(buzzobj_t o,
       buzzstrman_gc_mark(vm->strings, o->s.value.sid);
    }
    o->o.marker = BUZZOBJ_BLACK;
-   if(o->o.type == BUZZTYPE_TABLE || o->o.type == BUZZTYPE_CLOSURE)
+   if(o->o.type == BUZZTYPE_TABLE || o->o.type == BUZZTYPE_CLOSURE || o->o.type == BUZZTYPE_CELL)
       buzzheap_gray(vm, o);
 }
 
@@ -293,6 +320,9 @@ static void buzzheap_scan(buzzvm_t vm, buzzobj_t o) {
          buzzheap_mark_val(vm, t->entries[i].key);
          buzzheap_mark_val(vm, t->entries[i].value);
       }
+   }
+   else if(o->o.type == BUZZTYPE_CELL) {
+      buzzheap_mark_val(vm, buzzcell_of(o)->val);
    }
    else {
       buzzclo_t* c = buzzclo_of(o);

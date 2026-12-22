@@ -29,9 +29,9 @@
 
 const char *buzzvm_state_desc[] = { "no code", "ready", "done", "error", "stopped" };
 
-const char *buzzvm_error_desc[] = { "none", "unknown instruction", "stack error", "wrong number of local variables", "pc out of range", "function id out of range", "type mismatch", "unknown string id", "unknown swarm id" };
+const char *buzzvm_error_desc[] = { "none", "unknown instruction", "stack error", "wrong number of local variables", "pc out of range", "function id out of range", "type mismatch", "unknown string id", "unknown swarm id", "invalid bytecode" };
 
-const char *buzzvm_instr_desc[] = {"nop", "done", "pushnil", "dup", "pop", "ret0", "ret1", "add", "sub", "mul", "div", "mod", "pow", "unm", "land", "lor", "lnot", "band", "bor", "bnot", "lshift", "rshift", "eq", "neq", "gt", "gte", "lt", "lte", "gload", "gstore", "pusht", "tput", "tget", "callc", "calls", "pushf", "pushi", "pushs", "pushcn", "pushcc", "pushl", "lload", "lstore", "lremove", "jump", "jumpz", "jumpnz"};
+const char *buzzvm_instr_desc[] = {"nop", "done", "pushnil", "dup", "pop", "ret0", "ret1", "add", "sub", "mul", "div", "mod", "pow", "unm", "land", "lor", "lnot", "band", "bor", "bnot", "lshift", "rshift", "eq", "neq", "gt", "gte", "lt", "lte", "gload", "gstore", "pusht", "tput", "tget", "callc", "calls", "pushf", "pushi", "pushs", "pushcn", "pushcc", "pushl", "lload", "lstore", "lremove", "jump", "jumpz", "jumpnz", "lcell", "closure"};
 
 static uint16_t SWARM_BROADCAST_PERIOD = 10;
 
@@ -657,6 +657,7 @@ void buzzvm_destroy(buzzvm_t* vm) {
    buzzdict_destroy(&v->listeners);
    /* Get rid of the heap, the strings and the arrays */
    buzzheap_free_all(*vm);
+   buzzbcode_free(&v->bc);
    buzzstrman_destroy(&(*vm)->strings);
    free(v->stack);
    free(v->locals);
@@ -716,28 +717,23 @@ void buzzvm_seterror(buzzvm_t vm,
 int buzzvm_set_bcode(buzzvm_t vm,
                      const uint8_t* bcode,
                      uint32_t bcode_size) {
-   /* Fetch the string count */
-   if(bcode_size < sizeof(uint16_t)) {
-      buzzvm_seterror(vm, BUZZVM_ERROR_PC, "bytecode too short");
+   buzzvm_int_t* v = VMI(vm);
+   /* Read and check the bytecode: header, fingerprint, function table, code */
+   char err[256];
+   buzzbcode_free(&v->bc);
+   if(!buzzbcode_read(&v->bc, bcode, bcode_size, err, sizeof(err))) {
+      buzzvm_seterror(vm, BUZZVM_ERROR_BCODE, "%s", err);
       return vm->state;
    }
-   uint16_t count;
-   memcpy(&count, bcode, sizeof(uint16_t));
-   /* Go through the strings and store them */
+   /* Register the strings: the id of string i is i */
+   const uint8_t* code = v->bc.code;
    uint32_t i = sizeof(uint16_t);
-   for(long int c = 0; c < count; ++c) {
-      const uint8_t* end = memchr(bcode + i, 0, bcode_size - i);
-      if(!end) {
-         buzzvm_seterror(vm, BUZZVM_ERROR_PC, "string %ld of the bytecode is cut", c);
-         return vm->state;
-      }
-      buzzvm_string_register(vm, (char*)(bcode + i), 1);
-      i = (uint32_t)(end - bcode) + 1;
+   for(uint32_t c = 0; c < v->bc.nstrings; ++c) {
+      buzzvm_string_register(vm, (const char*)(code + i), 1);
+      i += (uint32_t)strlen((const char*)(code + i)) + 1;
    }
-   if(i >= bcode_size) {
-      buzzvm_seterror(vm, BUZZVM_ERROR_PC, "the bytecode has no code");
-      return vm->state;
-   }
+   bcode = code;
+   bcode_size = v->bc.code_size;
    /* Initialize VM state */
    vm->state = BUZZVM_STATE_READY;
    vm->error = BUZZVM_ERROR_NONE;
@@ -776,6 +772,10 @@ int buzzvm_set_bcode(buzzvm_t vm,
    buzzlinalg_register(vm);
    /* All done */
    return vm->state;
+}
+
+uint64_t buzzvm_fingerprint(buzzvm_t vm) {
+   return VMI(vm)->bc.checked ? VMI(vm)->bc.fingerprint : 0;
 }
 
 /****************************************/
@@ -849,7 +849,7 @@ int buzzval_eq(buzzval_t a, buzzval_t b) {
       for(uint32_t i = 0; i < a.u.o->c.value.ncaps; ++i) {
          buzzval_t p = x->caps[i], q = y->caps[i];
          if(p.type != q.type) return 0;
-         if(p.type == BUZZTYPE_CLOSURE) { if(p.u.o != q.u.o) return 0; }
+         if(p.type == BUZZTYPE_CLOSURE || p.type == BUZZTYPE_CELL) { if(p.u.o != q.u.o) return 0; }
          else if(!buzzval_eq(p, q)) return 0;
       }
       return 1;
@@ -895,8 +895,7 @@ int buzzvm_tput_val(buzzvm_t vm, buzzval_t t, buzzval_t k, buzzval_t v) {
       /* A function stored in a table gets the table as self */
       buzzobj_t c = v.u.o;
       if(buzzclo_of(c)->caps[0].type != BUZZTYPE_TABLE || buzzclo_of(c)->caps[0].u.o != t.u.o) {
-         buzzobj_t x = buzzheap_newclosure(vm, c->c.value.ref, c->c.value.isnative, c->c.value.ncaps);
-         memcpy(buzzclo_of(x)->caps, buzzclo_of(c)->caps, c->c.value.ncaps * sizeof(buzzval_t));
+         buzzobj_t x = buzzheap_copyclosure(vm, c);
          buzzclo_of(x)->caps[0] = t;
          v = buzzval_obj(x);
       }
@@ -1092,7 +1091,8 @@ static buzzvm_state buzzvm_do_call(buzzvm_t vm, uint32_t argc, int isswrm, int32
       buzzvm_seterror(vm, BUZZVM_ERROR_FLIST, NULL);
       return vm->state;
    }
-   if(BUZZ_UNLIKELY(isnative && (c->c.value.ref < 0 || (uint32_t)c->c.value.ref >= vm->bcode_size))) {
+   /* Buzz code starts at an instruction that was checked at load time */
+   if(BUZZ_UNLIKELY(isnative && !buzzvm_checked(v, c->c.value.ref))) {
       buzzvm_seterror(vm, BUZZVM_ERROR_PC, NULL);
       return vm->state;
    }
@@ -1105,16 +1105,23 @@ static buzzvm_state buzzvm_do_call(buzzvm_t vm, uint32_t argc, int isswrm, int32
    /* Local variables: the values of the closure, then the arguments */
    buzzclo_t* cl = buzzclo_of(c);
    uint32_t ncaps = c->c.value.ncaps;
-   if(BUZZ_UNLIKELY(v->lp + ncaps + argc > v->lcap)) buzzvm_grow_locals(v, ncaps + argc);
+   /* A function of the function table drops the arguments past its parameters */
+   uint32_t nargs = argc;
+   if(cl->fn != BUZZCLO_NOFN) {
+      const buzzbcode_fun_t* fn = v->bc.funs + cl->fn;
+      if(nargs > fn->nparams) nargs = fn->nparams;
+      if(BUZZ_UNLIKELY(v->sp + fn->maxstack > v->scap)) buzzvm_grow_stack(v, fn->maxstack);
+   }
+   if(BUZZ_UNLIKELY(v->lp + ncaps + nargs > v->lcap)) buzzvm_grow_locals(v, ncaps + nargs);
    uint32_t lbase = v->lp;
    memcpy(v->locals + lbase, cl->caps, ncaps * sizeof(buzzval_t));
-   memcpy(v->locals + lbase + ncaps, v->stack + v->sp - argc, argc * sizeof(buzzval_t));
+   memcpy(v->locals + lbase + ncaps, v->stack + v->sp - argc, nargs * sizeof(buzzval_t));
    buzzval_t self = v->stack[v->sp - argc - 2];
    if(self.type != BUZZTYPE_NIL && ncaps > 0) v->locals[lbase] = self;
    /* Take self, the closure and the arguments from the stack */
    v->sp -= argc + 2;
    buzzvm_push_frame(v, retpc, c, (uint8_t)isswrm, (uint8_t)!isnative);
-   v->lp += ncaps + argc;
+   v->lp += ncaps + nargs;
    if(isnative) {
       vm->oldpc = vm->pc;
       vm->pc = c->c.value.ref;
@@ -1176,21 +1183,23 @@ static buzzvm_state buzzvm_exec(buzzvm_t vm, uint32_t base, uint64_t budget) {
 #define PUSH(X) do { buzzval_t x_ = (X); \
       if(BUZZ_UNLIKELY(v->sp == v->scap)) buzzvm_grow_stack(v, 1); \
       v->stack[v->sp++] = x_; } while(0)
-#define ARG() do { if(BUZZ_UNLIKELY((uint32_t)pc + 5 > size)) { \
-      buzzvm_seterror(vm, BUZZVM_ERROR_PC, NULL); goto out; } \
-      memcpy(&arg, code + pc + 1, 4); } while(0)
-#define JUMPTO(A) do { if(BUZZ_UNLIKELY((A) >= size)) { \
-      buzzvm_seterror(vm, BUZZVM_ERROR_PC, NULL); goto out; } pc = (int32_t)(A); } while(0)
+/* The check at load time makes sure that arguments are there and jumps land on instructions */
+#define ARG() memcpy(&arg, code + pc + 1, 4)
+#define JUMPTO(A) (pc = (int32_t)(A))
+/* Where the code continues after a return or a C function, which may have moved it */
+#define CHECKPC() if(BUZZ_UNLIKELY(!buzzvm_checked(v, pc))) { \
+      buzzvm_seterror(vm, BUZZVM_ERROR_PC, NULL); goto out; }
 #define FAILIF(C) if(BUZZ_UNLIKELY(C)) goto out
 
+   (void)size;
+   if(vm->state == BUZZVM_STATE_READY && !buzzvm_checked(v, pc)) {
+      buzzvm_seterror(vm, BUZZVM_ERROR_PC, NULL);
+      return vm->state;
+   }
    while(vm->state == BUZZVM_STATE_READY && budget-- > 0) {
       if(BUZZ_UNLIKELY(v->gcpending)) {
          vm->pc = pc;
          buzzheap_collect(vm);
-      }
-      if(BUZZ_UNLIKELY(pc < 0 || (uint32_t)pc >= size)) {
-         buzzvm_seterror(vm, BUZZVM_ERROR_PC, NULL);
-         break;
       }
       vm->oldpc = pc;
       switch(code[pc]) {
@@ -1221,6 +1230,7 @@ static buzzvm_state buzzvm_exec(buzzvm_t vm, uint32_t base, uint64_t budget) {
             pc = vm->pc;
             sbase = v->frames[v->nframes - 1].sbase;
             if(v->nframes <= base) goto out;
+            CHECKPC();
             break;
          case BUZZVM_INSTR_ADD:
             NEED(2);
@@ -1373,6 +1383,7 @@ static buzzvm_state buzzvm_exec(buzzvm_t vm, uint32_t base, uint64_t budget) {
             pc = vm->pc;
             sbase = v->frames[v->nframes - 1].sbase;
             if(v->nframes <= base) goto out;
+            CHECKPC();
             break;
          }
          case BUZZVM_INSTR_PUSHF: {
@@ -1419,12 +1430,13 @@ static buzzvm_state buzzvm_exec(buzzvm_t vm, uint32_t base, uint64_t budget) {
          case BUZZVM_INSTR_LLOAD: {
             ARG();
             uint64_t i = (uint64_t)v->frames[v->nframes - 1].lbase + arg;
-            /* A missing argument is nil */
-            PUSH(i < v->lp ? v->locals[i] : buzzval_nil());
+            /* A missing argument is nil; a shared variable gives its value */
+            PUSH(i < v->lp ? buzzval_deref(v->locals[i]) : buzzval_nil());
             pc += 5;
             break;
          }
-         case BUZZVM_INSTR_LSTORE: {
+         case BUZZVM_INSTR_LSTORE:
+         case BUZZVM_INSTR_LCELL: {
             ARG();
             NEED(1);
             uint64_t i = (uint64_t)v->frames[v->nframes - 1].lbase + arg;
@@ -1438,8 +1450,31 @@ static buzzvm_state buzzvm_exec(buzzvm_t vm, uint32_t base, uint64_t budget) {
                if(v->lp + n > v->lcap) buzzvm_grow_locals(v, n);
                while(v->lp <= i) v->locals[v->lp++] = buzzval_nil();
             }
-            v->locals[i] = TOP(1);
+            if(code[pc] == BUZZVM_INSTR_LCELL)
+               /* A new shared variable */
+               v->locals[i] = buzzval_obj(buzzheap_newcell(vm, TOP(1)));
+            else if(BUZZ_UNLIKELY(v->locals[i].type == BUZZTYPE_CELL))
+               buzzcell_of(v->locals[i].u.o)->val = TOP(1);
+            else
+               v->locals[i] = TOP(1);
             --v->sp;
+            pc += 5;
+            break;
+         }
+         case BUZZVM_INSTR_CLOSURE: {
+            ARG();
+            /* self and the captures, from the local slots of the function that runs */
+            const buzzbcode_fun_t* fn = v->bc.funs + arg;
+            buzzobj_t c = buzzheap_newclosure(vm, (int32_t)fn->entry, 1, 1u + fn->ncaps);
+            buzzclo_t* cl = buzzclo_of(c);
+            cl->fn = arg;
+            uint32_t lbase = v->frames[v->nframes - 1].lbase;
+            if(lbase < v->lp) cl->caps[0] = v->locals[lbase];
+            for(uint32_t k = 0; k < fn->ncaps; ++k) {
+               uint32_t i = lbase + fn->caps[k];
+               if(i < v->lp) cl->caps[k + 1] = v->locals[i];
+            }
+            PUSH(buzzval_obj(c));
             pc += 5;
             break;
          }
@@ -1483,6 +1518,7 @@ static buzzvm_state buzzvm_exec(buzzvm_t vm, uint32_t base, uint64_t budget) {
 #undef PUSH
 #undef ARG
 #undef JUMPTO
+#undef CHECKPC
 #undef FAILIF
 }
 
@@ -1786,7 +1822,7 @@ buzzvm_state buzzvm_lload(buzzvm_t vm, uint32_t idx) {
          );
       return vm->state;
    }
-   buzzvm_pushval(VMI(vm), *x);
+   buzzvm_pushval(VMI(vm), buzzval_deref(*x));
    return vm->state;
 }
 
@@ -1800,7 +1836,8 @@ buzzvm_state buzzvm_lstore(buzzvm_t vm, uint32_t idx) {
       if(i + 1 - v->lp + v->lp > v->lcap) buzzvm_grow_locals(v, i + 1 - v->lp);
       while(v->lp <= i) v->locals[v->lp++] = buzzval_nil();
    }
-   v->locals[i] = x;
+   if(v->locals[i].type == BUZZTYPE_CELL) buzzcell_of(v->locals[i].u.o)->val = x;
+   else v->locals[i] = x;
    buzzvm_sync_lsyms(vm);
    return vm->state;
 }

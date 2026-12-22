@@ -189,9 +189,11 @@ extern "C" {
                                        uint32_t max);
 
    /**
-    * Computes the fingerprint of a bytecode (64-bit FNV-1a of all its bytes).
+    * Computes the fingerprint of a bytecode: the 64-bit FNV-1a hash of the bytes after the
+    * fingerprint field for bytecode of version 2, of all its bytes for bytecode of Buzz 1
+    * (see buzzbcode.h). The fingerprint stored in the bytecode is not trusted.
     * Compare it with the field fingerprint to know whether debug information matches a
-    * bytecode.
+    * bytecode. A VM gives the fingerprint of its bytecode with buzzvm_fingerprint().
     * @param bcode The bytecode.
     * @param size Its size.
     * @return The fingerprint.

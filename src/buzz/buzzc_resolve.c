@@ -6,15 +6,22 @@
 /*
  * The resolver decides what each name refers to.
  *
- * Today's VM keeps the local variables of a call in one array, the activation record:
+ * The VM keeps the local variables of a call in one array of slots:
  *
  *   slot 0       self
- *   slot 1..n    parameters
+ *   then         the variables of enclosing functions that the function uses (captures)
+ *   then         parameters
  *   then         variables declared with 'var', in order; a block removes its own at its end
  *
- * A closure made inside a function copies the whole array of its parent, and its parameters
- * come after the copy. So, inside a nested function, the variables of the enclosing functions
- * keep their slots, and the new ones continue the numbering.
+ * The captures are known only at the end of the function, so slots are first numbered without
+ * them, and moved when the function ends. A closure gets its captures when it is made (D1): a
+ * copy of the value, or, for a variable that changes after a closure captured it, the cell
+ * that holds it, which the closure and the function then share.
+ *
+ * With --target=classic, as in Buzz 1, a closure made inside a function copies the whole array
+ * of its parent, and its parameters come after the copy: inside a nested function, the
+ * variables of the enclosing functions keep their slots, and the new ones continue the
+ * numbering. Variables that would need a cell are errors.
  *
  * Names that are not local are global, also in functions. In the global scope, 'var' declares
  * a global variable, also inside blocks.
@@ -96,6 +103,22 @@ static buzzc_sym_t buzzc_lookup(buzzc_resolver_t r, const char* name, uint32_t l
    return NULL;
 }
 
+static buzzc_sym_t buzzc_newsym(buzzc_resolver_t r, const char* name, uint32_t len, buzzc_pos_t pos,
+                                uint8_t kind) {
+   buzzc_sym_t sym = (buzzc_sym_t)buzzc_alloc(r->c, sizeof(struct buzzc_sym_s));
+   sym->name = name;
+   sym->len = len;
+   sym->slot = r->fun->nslots++;
+   if(r->fun->nslots > r->fun->nlocals) r->fun->nlocals = r->fun->nslots;
+   sym->fun = r->fun;
+   sym->pos = pos;
+   sym->kind = kind;
+   sym->scope = r->scope;
+   buzzc_avec_push(r->c, r->scope->syms, sym);
+   buzzc_avec_push(r->c, r->fun->locals, sym);
+   return sym;
+}
+
 /*
  * Declares a local variable in the current scope.
  */
@@ -112,16 +135,7 @@ static buzzc_sym_t buzzc_declare(buzzc_resolver_t r, const char* name, uint32_t 
                        "function", (int)len, name);
       }
    }
-   buzzc_sym_t sym = (buzzc_sym_t)buzzc_alloc(r->c, sizeof(struct buzzc_sym_s));
-   sym->name = name;
-   sym->len = len;
-   sym->slot = r->fun->nslots++;
-   sym->fun = r->fun;
-   sym->pos = pos;
-   sym->kind = kind;
-   buzzc_avec_push(r->c, r->scope->syms, sym);
-   buzzc_avec_push(r->c, r->fun->locals, sym);
-   return sym;
+   return buzzc_newsym(r, name, len, pos, kind);
 }
 
 /*
@@ -132,8 +146,8 @@ static void buzzc_check_redeclared(buzzc_resolver_t r, buzzc_node_t n) {
    for(buzzc_scope_t s = r->scope; s && s->fun == r->fun; s = s->parent) {
       for(uint32_t i = 0; i < s->syms.size; ++i) {
          buzzc_sym_t sym = s->syms.data[i];
-         if(buzzc_name_eq(sym->name, sym->len, n->str, n->len) &&
-            !(sym->slot == 0 && !r->fun->parent)) {
+         /* self (slot 0) can be declared again */
+         if(buzzc_name_eq(sym->name, sym->len, n->str, n->len) && sym->slot != 0) {
             buzzc_error(r->c, n->pos, "'%.*s' is already declared in this function",
                         (int)n->len, n->str);
             return;
@@ -196,16 +210,27 @@ static void buzzc_resolve_name(buzzc_resolver_t r, buzzc_node_t n, int assigned)
       if(assigned != 1) buzzc_global_read(r->c, n, r->tested == n || buzzc_guarded(r, n));
       return;
    }
-   if(assigned) sym->assigned = 1;
+   /* In the next step of its for(var ...), a variable is the one of the next iteration */
+   int innext = sym->scope && sym->scope->innext;
+   if(assigned) {
+      if(innext && sym->fun == r->fun) sym->nextassigned = 1;
+      else sym->assigned = 1;
+   }
    if(assigned != 1) sym->read = 1;
    if(sym->fun != r->fun) {
       buzzc_capture(r, sym);
+      if(innext) sym->nextcaptured = 1;
       if(sym->initializing == 1 && assigned != 1) {
-         /* var f = function() { f() }: the copy is made before f has its value */
+         /* var f = function() { f() }: f is captured before it has its value */
          sym->initializing = 2;
-         buzzc_warning(r->c, n->pos, "'%.*s' is nil here: a function gets a copy of the variables "
-                       "around it when it is created, and '%.*s' gets its value after that",
-                       (int)n->len, n->str, (int)n->len, n->str);
+         if(r->c->classic)
+            buzzc_error(r->c, n->pos, "'%.*s' gets its value after this function is created: "
+                        "--target=classic copies variables into functions, as Buzz 1 does, so "
+                        "'%.*s' would be nil here", (int)n->len, n->str, (int)n->len, n->str);
+         else
+            buzzc_migrate(r->c, n->pos, "'%.*s' is nil here in Buzz 1: a function gets a copy of the "
+                          "variables around it when it is created, and '%.*s' gets its value after "
+                          "that", (int)n->len, n->str, (int)n->len, n->str);
       }
    }
 }
@@ -377,14 +402,16 @@ static void buzzc_resolve_function(buzzc_resolver_t r, buzzc_node_t fn) {
    buzzc_scope_t oldscope = r->scope;
    uint32_t oldblocks = r->globalblocks;
    struct buzzc_loop_s* oldloop = r->loop;
-   f->base = oldfun ? oldfun->nslots : 0;
+   int classic = r->c->classic;
+   f->base = (classic && oldfun) ? oldfun->nslots : 0;
    f->nslots = f->base;
+   f->nlocals = f->nslots;
    r->fun = f;
    r->loop = NULL;
    if(!oldfun) r->scope = NULL;
    buzzc_scope_t s = buzzc_scope_push(r);
-   /* A function of the global scope starts with self; nested ones inherit their parent's */
-   if(!oldfun) buzzc_declare(r, "self", 4, fn->pos, 1);
+   /* A function starts with self; with --target=classic, nested ones inherit their parent's */
+   if(!oldfun || !classic) buzzc_newsym(r, "self", 4, fn->pos, 1);
    uint32_t first = s->syms.size;
    /* Parameters */
    for(uint32_t i = 0; i < fn->nlist; ++i) {
@@ -398,22 +425,51 @@ static void buzzc_resolve_function(buzzc_resolver_t r, buzzc_node_t fn) {
       }
       p->sym = buzzc_declare(r, p->str, p->len, p->pos, 1);
    }
-   /* Default values see all the parameters, as the slots of all of them exist when they run */
+   /* Default values see all the parameters, as the slots of all of them exist when they run.
+      A parameter with a default value has its value once its own default value has run. */
    for(uint32_t i = 0; i < fn->nlist; ++i)
-      if(fn->list[i]->a) buzzc_resolve_expr(r, fn->list[i]->a);
+      if(fn->list[i]->a) fn->list[i]->sym->initializing = 1;
+   for(uint32_t i = 0; i < fn->nlist; ++i) {
+      if(!fn->list[i]->a) continue;
+      buzzc_resolve_expr(r, fn->list[i]->a);
+      if(fn->list[i]->sym->initializing == 1) fn->list[i]->sym->initializing = 0;
+   }
    /* The body shares the scope of the parameters */
    buzzc_node_t body = fn->a;
    body->scope = s;
    buzzc_resolve_stats(r, body->list, body->nlist);
-   /* Variables that are never read, and those whose capture changes meaning with Buzz 2 */
+   /*
+    * Variables that are never read, and the captured ones that need a cell: those that change
+    * after a closure may have captured them. That is, those assigned after their declaration,
+    * those captured before they have their value, and the variable of a for(var ...) captured
+    * in the next step that changes it. The variable of a for(var ...) is a new one at each
+    * iteration (D1), so a closure made in the body sees the value of its iteration, which only
+    * an assignment in the body can change.
+    */
    for(uint32_t i = 0; i < f->locals.size; ++i) {
       buzzc_sym_t sym = f->locals.data[i];
       if(sym->kind == 0 && !sym->read && sym->name[0] != '_')
          buzzc_warning(r->c, sym->pos, "'%.*s' is never used", (int)sym->len, sym->name);
-      if(sym->captured && sym->assigned)
-         buzzc_migrate(r->c, sym->pos, "'%.*s' is used by a function created inside this one, and it "
-                       "is assigned after its declaration: Buzz 1 gives that function a copy, Buzz 2 "
-                       "will share the variable", (int)sym->len, sym->name);
+      if(!sym->captured) continue;
+      int changes = sym->assigned || (sym->nextcaptured && sym->nextassigned);
+      sym->cell = changes || sym->initializing == 2;
+      if(changes) {
+         if(classic)
+            buzzc_error(r->c, sym->pos, "'%.*s' is used by a function created inside this one, and it "
+                        "changes after that: --target=classic copies variables into functions, as "
+                        "Buzz 1 does, so the function would not see the change", (int)sym->len, sym->name);
+         else
+            buzzc_migrate(r->c, sym->pos, "'%.*s' is used by a function created inside this one, and "
+                          "it is assigned after its declaration: Buzz 1 gives that function a copy, "
+                          "Buzz 2 shares the variable", (int)sym->len, sym->name);
+      }
+   }
+   /* The captures come after self: move the other slots */
+   if(!classic) {
+      uint32_t k = f->captures.size;
+      for(uint32_t i = 0; i < f->locals.size; ++i)
+         if(f->locals.data[i]->slot > 0) f->locals.data[i]->slot += k;
+      f->nlocals += k;
    }
    /* Leave the function */
    r->fun = oldfun;
@@ -674,7 +730,9 @@ static void buzzc_resolve_stat(buzzc_resolver_t r, buzzc_node_t n) {
          buzzc_resolve_cond(r, n->b);
          buzzc_resolve_loop_body(r, n->d);
          /* The next step runs after the body, when the variables of the body are gone */
+         if(n->scope) n->scope->innext = 1;
          buzzc_resolve_stat(r, n->c);
+         if(n->scope) n->scope->innext = 0;
          if(r->fun) buzzc_scope_pop(r);
          break;
       case BUZZC_N_BREAK:

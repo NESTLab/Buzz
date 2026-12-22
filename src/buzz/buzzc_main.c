@@ -24,6 +24,8 @@ static void usage(const char* prog, FILE* f) {
            "                        arguments; can be repeated for several kinds of robots\n"
            "      --std=1           read the script as Buzz 1: true, false, break, continue\n"
            "                        and import are names\n"
+           "      --target=classic  write bytecode for the VM of Buzz 1 and BittyBuzz;\n"
+           "                        closures get copies of variables, as in Buzz 1\n"
            "      --migrate         list what means something else in Buzz 2 than in Buzz 1,\n"
            "                        and write no file\n"
            "  -c, --check           report errors and warnings, and write no file\n"
@@ -59,6 +61,7 @@ int main(int argc, char** argv) {
       { "asm",      required_argument, NULL, 'a' },
       { "robot",    required_argument, NULL, 'r' },
       { "std",      required_argument, NULL, 's' },
+      { "target",   required_argument, NULL, 't' },
       { "migrate",  no_argument,       NULL, 'm' },
       { "no-warnings", no_argument,    NULL, 'w' },
       { "check",    no_argument,       NULL, 'c' },
@@ -98,6 +101,13 @@ int main(int argc, char** argv) {
                return 1;
             }
             buzzc_set_standard(c, optarg[0] - '0');
+            break;
+         case 't':
+            if(!buzzc_set_target(c, optarg)) {
+               fprintf(stderr, "%s: error: --target must be buzz2 or classic, not '%s'\n", argv[0], optarg);
+               buzzc_destroy(&c);
+               return 1;
+            }
             break;
          case 'm':
             migrate = 1;

@@ -1,11 +1,13 @@
 /*
  * Tests the compiler library (libbuzzc) and the debug information it makes:
  * functions, local variables, fingerprint, and the .bdb file in the old and new formats.
+ * Also the two targets, and the check of the bytecode at load time.
  */
 
 #include <buzz/buzzc.h>
 #include <buzz/buzzvm.h>
 #include <buzz/buzzdebug.h>
+#include <buzz/buzzbcode.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -107,6 +109,7 @@ static void test_compile() {
    /* The code runs */
    buzzvm_t vm = buzzvm_new(0);
    CHECK(buzzvm_set_bcode(vm, bcode, size) == BUZZVM_STATE_READY);
+   CHECK(buzzvm_fingerprint(vm) == dbg->fingerprint);
    CHECK(buzzvm_execute_script(vm) == BUZZVM_STATE_DONE);
    CHECK(global_int(vm, "r1") == 6);
    CHECK(global_int(vm, "r2") == 4);
@@ -166,7 +169,14 @@ static void test_errors() {
    buzzc_add_string(c, "first");
    CHECK(buzzc_compile_string(c, "s.bzz", "x = \"second\"\n"));
    const uint8_t* bcode = buzzc_bcode(c, &size);
-   CHECK(bcode && size > 8 && memcmp(bcode + 2, "first", 6) == 0);
+   buzzbcode_t b;
+   char err[256];
+   int ok = bcode && buzzbcode_read(&b, bcode, size, err, sizeof(err));
+   CHECK(ok);
+   if(ok) {
+      CHECK(b.code_size > 8 && memcmp(b.code + 2, "first", 6) == 0);
+      buzzbcode_free(&b);
+   }
    buzzc_destroy(&c);
 }
 
@@ -278,10 +288,104 @@ static void test_options() {
                               "function f() { var n = 0 var g = function() { n = 1 } }\n"));
    CHECK(has_diag(c, BUZZC_WARNING, "'(-x)^y'"));
    CHECK(has_diag(c, BUZZC_WARNING, "'true' is a variable in Buzz 1"));
-   CHECK(has_diag(c, BUZZC_WARNING, "will share the variable"));
+   CHECK(has_diag(c, BUZZC_WARNING, "Buzz 2 shares the variable"));
    CHECK(!has_diag(c, BUZZC_WARNING, "never used"));
    buzzc_destroy(&c);
    remove("test_buzzc_robot.bzi");
+}
+
+/****************************************/
+/****************************************/
+
+static buzzvm_state load(buzzvm_t vm, const uint8_t* bcode, uint32_t size) {
+   return buzzvm_set_bcode(vm, bcode, size);
+}
+
+static void test_targets() {
+   buzzc_t c = buzzc_new();
+   char err[256];
+   CHECK(!buzzc_set_target(c, "pdp11"));
+   /* By default, version 2: header, function table, code part */
+   CHECK(buzzc_compile_string(c, "t.bzz", SCRIPT));
+   uint32_t size = 0;
+   const uint8_t* bcode = buzzc_bcode(c, &size);
+   CHECK(bcode && buzzbcode_version(bcode, size) == 2);
+   buzzbcode_t b;
+   int ok = bcode && buzzbcode_read(&b, bcode, size, err, sizeof(err));
+   CHECK(ok);
+   if(ok) {
+      /* f and the lambda g; neither captures anything */
+      CHECK(b.version == 2 && b.nfuns == 2);
+      CHECK(b.nfuns == 2 && b.funs[0].nparams == 2 && b.funs[0].ncaps == 0);
+      CHECK(b.fingerprint == buzzc_debug(c)->fingerprint);
+      buzzbcode_free(&b);
+   }
+   /* Damaged bytecode is refused with a message */
+   if(bcode) {
+      uint8_t* copy = (uint8_t*)malloc(size);
+      memcpy(copy, bcode, size);
+      copy[size - 3] ^= 0x40;
+      buzzvm_t vm = buzzvm_new(0);
+      CHECK(load(vm, copy, size) == BUZZVM_STATE_ERROR);
+      CHECK(vm->error == BUZZVM_ERROR_BCODE);
+      CHECK(vm->errormsg && strstr(vm->errormsg, "fingerprint") != NULL);
+      buzzvm_destroy(&vm);
+      /* Cut */
+      vm = buzzvm_new(0);
+      CHECK(load(vm, copy, 10) == BUZZVM_STATE_ERROR && vm->error == BUZZVM_ERROR_BCODE);
+      buzzvm_destroy(&vm);
+      free(copy);
+   }
+   /* Bytecode of Buzz 1 that jumps outside the code, or into an instruction */
+   static const uint8_t jump_out[] = { 0, 0, BUZZVM_INSTR_JUMP, 200, 0, 0, 0 };
+   static const uint8_t jump_in[] = { 0, 0, BUZZVM_INSTR_JUMP, 3, 0, 0, 0, BUZZVM_INSTR_DONE };
+   static const uint8_t underflow[] = { 0, 0, BUZZVM_INSTR_NOP, BUZZVM_INSTR_POP, BUZZVM_INSTR_DONE };
+   static const uint8_t new_op[] = { 0, 0, BUZZVM_INSTR_NOP, BUZZVM_INSTR_CLOSURE, 0, 0, 0, 0, BUZZVM_INSTR_DONE };
+   static const uint8_t good[] = { 0, 0, BUZZVM_INSTR_NOP, BUZZVM_INSTR_PUSHI, 1, 0, 0, 0, BUZZVM_INSTR_POP, BUZZVM_INSTR_DONE };
+   struct { const uint8_t* code; uint32_t size; const char* msg; } cases[] = {
+      { jump_out, sizeof(jump_out), "no instruction starts" },
+      { jump_in, sizeof(jump_in), "no instruction starts" },
+      { underflow, sizeof(underflow), "needs 1 values" },
+      { new_op, sizeof(new_op), "version 2" },
+      { good, sizeof(good), NULL }
+   };
+   for(uint32_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+      buzzvm_t vm = buzzvm_new(0);
+      buzzvm_state st = load(vm, cases[i].code, cases[i].size);
+      if(cases[i].msg) {
+         CHECK(st == BUZZVM_STATE_ERROR && vm->errormsg && strstr(vm->errormsg, cases[i].msg) != NULL);
+         if(vm->errormsg && !strstr(vm->errormsg, cases[i].msg))
+            fprintf(stderr, "    case %u: %s\n", i, vm->errormsg);
+      }
+      else {
+         CHECK(st == BUZZVM_STATE_READY && buzzvm_execute_script(vm) == BUZZVM_STATE_DONE);
+         CHECK(buzzvm_fingerprint(vm) == buzzbcode_fnv1a(cases[i].code, cases[i].size));
+      }
+      buzzvm_destroy(&vm);
+   }
+   /* --target=classic: the layout of Buzz 1 */
+   CHECK(buzzc_set_target(c, "classic"));
+   CHECK(buzzc_compile_string(c, "t.bzz", SCRIPT));
+   bcode = buzzc_bcode(c, &size);
+   CHECK(bcode && buzzbcode_version(bcode, size) == 1);
+   CHECK(bcode && buzzc_debug(c)->fingerprint == buzzbcode_fnv1a(bcode, size));
+   if(bcode) {
+      buzzvm_t vm = buzzvm_new(0);
+      CHECK(load(vm, bcode, size) == BUZZVM_STATE_READY);
+      CHECK(buzzvm_execute_script(vm) == BUZZVM_STATE_DONE);
+      CHECK(global_int(vm, "r1") == 6);
+      CHECK(global_int(vm, "r2") == 4);
+      buzzvm_destroy(&vm);
+   }
+   /* A closure that must see a later change can't be compiled for it */
+   CHECK(!buzzc_compile_string(c, "s.bzz", "function f() { var n = 0 var g = function() { n = 1 } g() return n }\n"));
+   CHECK(has_diag(c, BUZZC_ERROR, "--target=classic copies variables"));
+   CHECK(!buzzc_compile_string(c, "r.bzz", "function f() { var g = function(k) { return g(k) } return g }\n"));
+   CHECK(has_diag(c, BUZZC_ERROR, "would be nil here"));
+   /* The variable of for(var ...), changed only by the next step, is copied */
+   CHECK(buzzc_compile_string(c, "l.bzz",
+                              "fs = {}\nfunction f() { for(var i = 0, i < 3, i = i + 1) fs[i] = function() { return i } }\n"));
+   buzzc_destroy(&c);
 }
 
 int main() {
@@ -289,6 +393,7 @@ int main() {
    test_errors();
    test_old_bdb();
    test_options();
+   test_targets();
    if(failures) {
       fprintf(stderr, "%d checks failed\n", failures);
       return 1;

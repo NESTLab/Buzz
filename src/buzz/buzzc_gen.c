@@ -1,17 +1,18 @@
 #include "buzzc_int.h"
 #include <buzz/buzzvm.h>
 #include <buzz/buzzasm.h>
+#include <buzz/buzzbcode.h>
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 
 /*
- * Code generation for today's VM ('classic' bytecode).
+ * Code generation.
  *
- * Layout of the bytecode:
+ * Layout of the code part of the bytecode (see buzzbcode.h for the header):
  *
  *   string table
- *   registration of the functions of the global scope: pushs name, pushcn entry, gstore
+ *   registration of the functions of the global scope: pushs name, closure n, gstore
  *   nop                      buzzvm_set_bcode() runs the code up to here
  *   the global code, then done
  *   the functions
@@ -19,9 +20,14 @@
  * Each instruction takes the position of the part of the script it comes from: an operation
  * that fails points to its operator, a call to the name of the function.
  *
- * Everything the compiler of Buzz 2 adds before M3 runs on today's VM, with today's
- * instructions. Default parameter values need the VM to give nil for missing arguments: see
- * buzzc_gen_defaults().
+ * Closures are made with 'closure n', where n is the position of the function in the function
+ * table; the table lists the slots the closure captures (D1). A captured variable that changes
+ * after the capture lives in a cell: 'lcell' creates it, 'lload' and 'lstore' go through it.
+ *
+ * With --target=classic, the bytecode is that of Buzz 1, without header: the functions of the
+ * global scope are made with 'pushcn entry', and the others with 'pushl entry', which copies all
+ * the local slots of the function that runs. Default parameter values need the VM to give nil
+ * for missing arguments: see buzzc_gen_defaults().
  */
 
 /****************************************/
@@ -29,7 +35,9 @@
 
 struct buzzc_gen_s {
    buzzc_t c;
-   /* Functions waiting to be generated */
+   /* The function being generated, NULL for the global code */
+   buzzc_fun_t fun;
+   /* Functions waiting to be generated, in the order of the function table */
    BUZZC_VEC(buzzc_fun_t) pending;
    /* Where break and continue go in the innermost loop */
    uint32_t lbreak;
@@ -103,9 +111,49 @@ static uint32_t buzzc_function_label(buzzc_gen_t g, buzzc_fun_t f) {
    if(!f->lab_entry) {
       f->lab_entry = buzzc_label(g);
       f->lab_end = buzzc_label(g);
+      f->index = g->pending.size;
       buzzc_vec_push(g->c, g->pending, f);
    }
    return f->lab_entry;
+}
+
+/*
+ * Pushes a closure of a function: pushl or pushcn with --target=classic, closure otherwise.
+ * 'global' is 1 for the registration of a function of the global scope.
+ */
+static void buzzc_emit_closure(buzzc_gen_t g, buzzc_fun_t f, int global, buzzc_pos_t pos) {
+   uint32_t entry = buzzc_function_label(g, f);
+   if(g->c->classic) buzzc_emit_l(g, global ? BUZZVM_INSTR_PUSHCN : BUZZVM_INSTR_PUSHL, entry, pos);
+   else buzzc_emit_i(g, BUZZVM_INSTR_CLOSURE, (int32_t)f->index, pos);
+}
+
+/*
+ * The slot of a variable in function f: its own, or the one of its capture.
+ */
+static uint32_t buzzc_slot_in(buzzc_t c, buzzc_fun_t f, buzzc_sym_t s) {
+   if(c->classic || s->fun == f) return s->slot;
+   for(uint32_t i = 0; i < f->captures.size; ++i)
+      if(f->captures.data[i] == s) return i + 1;
+   buzzc_error(c, s->pos, "internal error: '%.*s' is not captured", (int)s->len, s->name);
+   return 0;
+}
+
+static uint32_t buzzc_slot(buzzc_gen_t g, buzzc_sym_t s) {
+   return buzzc_slot_in(g->c, g->fun, s);
+}
+
+static void buzzc_emit_load(buzzc_gen_t g, buzzc_sym_t s, buzzc_pos_t pos) {
+   buzzc_emit_i(g, BUZZVM_INSTR_LLOAD, (int32_t)buzzc_slot(g, s), pos);
+}
+
+/* Stores the value on the stack into a variable; a cell keeps it */
+static void buzzc_emit_store(buzzc_gen_t g, buzzc_sym_t s, buzzc_pos_t pos) {
+   buzzc_emit_i(g, BUZZVM_INSTR_LSTORE, (int32_t)buzzc_slot(g, s), pos);
+}
+
+/* The first store into a variable of the current function: a shared one gets a new cell */
+static void buzzc_emit_declare(buzzc_gen_t g, buzzc_sym_t s, buzzc_pos_t pos) {
+   buzzc_emit_i(g, s->cell ? BUZZVM_INSTR_LCELL : BUZZVM_INSTR_LSTORE, (int32_t)s->slot, pos);
 }
 
 /****************************************/
@@ -226,7 +274,7 @@ static void buzzc_gen_expr(buzzc_gen_t g, buzzc_node_t n) {
          break;
       case BUZZC_N_NAME:
          if(n->sym) {
-            buzzc_emit_i(g, BUZZVM_INSTR_LLOAD, (int32_t)n->sym->slot, n->pos);
+            buzzc_emit_load(g, n->sym, n->pos);
          }
          else {
             buzzc_emit_string(g, n->str, n->len, n->pos);
@@ -327,7 +375,7 @@ static void buzzc_gen_expr(buzzc_gen_t g, buzzc_node_t n) {
          break;
       }
       case BUZZC_N_FUNCTION:
-         buzzc_emit_l(g, BUZZVM_INSTR_PUSHL, buzzc_function_label(g, n->fun), n->pos);
+         buzzc_emit_closure(g, n->fun, 0, n->pos);
          break;
       default:
          buzzc_error(g->c, n->pos, "internal error: can't generate expression %d", n->kind);
@@ -372,13 +420,13 @@ static void buzzc_tmp_store_begin(buzzc_gen_t g, buzzc_node_t n, uint32_t i) {
 }
 
 static void buzzc_tmp_store_end(buzzc_gen_t g, buzzc_node_t n, uint32_t i) {
-   if(n->tmp[i]) buzzc_emit_i(g, BUZZVM_INSTR_LSTORE, (int32_t)n->tmp[i]->slot, n->pos);
+   if(n->tmp[i]) buzzc_emit_store(g, n->tmp[i], n->pos);
    else buzzc_emit(g, BUZZVM_INSTR_GSTORE, n->pos);
 }
 
 static void buzzc_tmp_load(buzzc_gen_t g, buzzc_node_t n, uint32_t i) {
    if(n->tmp[i]) {
-      buzzc_emit_i(g, BUZZVM_INSTR_LLOAD, (int32_t)n->tmp[i]->slot, n->pos);
+      buzzc_emit_load(g, n->tmp[i], n->pos);
       return;
    }
    char name[3];
@@ -392,7 +440,7 @@ static void buzzc_tmp_create(buzzc_gen_t g, buzzc_node_t n) {
    for(uint32_t i = 0; i < n->ntmp; ++i) {
       if(!n->tmp[i]) continue;
       buzzc_emit(g, BUZZVM_INSTR_PUSHNIL, n->pos);
-      buzzc_emit_i(g, BUZZVM_INSTR_LSTORE, (int32_t)n->tmp[i]->slot, n->pos);
+      buzzc_emit_declare(g, n->tmp[i], n->pos);
    }
 }
 
@@ -465,7 +513,7 @@ static void buzzc_gen_destruct(buzzc_gen_t g, buzzc_node_t n) {
          if(i + 1 < n->nlist) buzzc_emit(g, BUZZVM_INSTR_DUP, v->pos);
          buzzc_gen_destruct_key(g, n, i);
          buzzc_emit(g, BUZZVM_INSTR_TGET, v->pos);
-         buzzc_emit_i(g, BUZZVM_INSTR_LSTORE, (int32_t)v->sym->slot, v->pos);
+         buzzc_emit_declare(g, v->sym, v->pos);
       }
       uint32_t from = buzzc_label(g);
       buzzc_place(g, from);
@@ -508,12 +556,12 @@ static void buzzc_gen_stat(buzzc_gen_t g, buzzc_node_t n) {
          if(n->sym) {
             /* The slot exists before the value is computed, as the value may refer to it */
             buzzc_emit(g, BUZZVM_INSTR_PUSHNIL, n->pos);
-            buzzc_emit_i(g, BUZZVM_INSTR_LSTORE, (int32_t)n->sym->slot, n->pos);
+            buzzc_emit_declare(g, n->sym, n->pos);
             n->sym->lab_from = buzzc_label(g);
             buzzc_place(g, n->sym->lab_from);
             if(n->a) {
                buzzc_gen_expr(g, n->a);
-               buzzc_emit_i(g, BUZZVM_INSTR_LSTORE, (int32_t)n->sym->slot, n->pos);
+               buzzc_emit_store(g, n->sym, n->pos);
             }
          }
          else {
@@ -530,11 +578,11 @@ static void buzzc_gen_stat(buzzc_gen_t g, buzzc_node_t n) {
          if(n->sym) {
             /* A local function: like 'var name = function...' */
             buzzc_emit(g, BUZZVM_INSTR_PUSHNIL, n->pos);
-            buzzc_emit_i(g, BUZZVM_INSTR_LSTORE, (int32_t)n->sym->slot, n->pos);
+            buzzc_emit_declare(g, n->sym, n->pos);
             n->sym->lab_from = buzzc_label(g);
             buzzc_place(g, n->sym->lab_from);
-            buzzc_emit_l(g, BUZZVM_INSTR_PUSHL, buzzc_function_label(g, n->a->fun), n->pos);
-            buzzc_emit_i(g, BUZZVM_INSTR_LSTORE, (int32_t)n->sym->slot, n->pos);
+            buzzc_emit_closure(g, n->a->fun, 0, n->pos);
+            buzzc_emit_store(g, n->sym, n->pos);
          }
          /* Functions of the global scope are registered before the global code runs */
          break;
@@ -571,6 +619,15 @@ static void buzzc_gen_stat(buzzc_gen_t g, buzzc_node_t n) {
          buzzc_jump_false(g, n->b, lend);
          buzzc_gen_loop_body(g, n->d, lend, lnext);
          buzzc_place(g, lnext);
+         /* A shared variable of for(var ...) is a new one at each iteration */
+         if(n->scope) {
+            for(uint32_t i = 0; i < n->scope->syms.size; ++i) {
+               buzzc_sym_t s = n->scope->syms.data[i];
+               if(!s->cell) continue;
+               buzzc_emit_load(g, s, n->pos);
+               buzzc_emit_declare(g, s, n->pos);
+            }
+         }
          buzzc_gen_stat(g, n->c);
          buzzc_emit_l(g, BUZZVM_INSTR_JUMP, lcond, n->pos);
          buzzc_place(g, lend);
@@ -603,10 +660,10 @@ static void buzzc_gen_stat(buzzc_gen_t g, buzzc_node_t n) {
             buzzc_gen_compound(g, n);
          }
          else if(t->kind == BUZZC_N_NAME && t->sym) {
-            if(n->op) buzzc_emit_i(g, BUZZVM_INSTR_LLOAD, (int32_t)t->sym->slot, t->pos);
+            if(n->op) buzzc_emit_load(g, t->sym, t->pos);
             buzzc_gen_expr(g, n->b);
             if(n->op) buzzc_emit(g, buzzc_binop(n->op), n->pos);
-            buzzc_emit_i(g, BUZZVM_INSTR_LSTORE, (int32_t)t->sym->slot, t->pos);
+            buzzc_emit_store(g, t->sym, t->pos);
          }
          else if(t->kind == BUZZC_N_NAME) {
             buzzc_emit_string(g, t->str, t->len, t->pos);
@@ -659,24 +716,32 @@ static void buzzc_gen_defaults(buzzc_gen_t g, buzzc_node_t fn) {
    while(first > 0 && fn->list[first-1]->a) --first;
    if(first == fn->nlist) return;
    buzzc_node_t last = fn->list[fn->nlist - 1];
-   buzzc_emit_i(g, BUZZVM_INSTR_LLOAD, (int32_t)last->sym->slot, last->pos);
-   buzzc_emit_i(g, BUZZVM_INSTR_LSTORE, (int32_t)last->sym->slot, last->pos);
+   buzzc_emit_load(g, last->sym, last->pos);
+   buzzc_emit_store(g, last->sym, last->pos);
    for(uint32_t i = first; i < fn->nlist; ++i) {
       buzzc_node_t p = fn->list[i];
       uint32_t lskip = buzzc_label(g);
-      buzzc_emit_i(g, BUZZVM_INSTR_LLOAD, (int32_t)p->sym->slot, p->pos);
+      buzzc_emit_load(g, p->sym, p->pos);
       buzzc_emit(g, BUZZVM_INSTR_PUSHNIL, p->pos);
       buzzc_emit(g, BUZZVM_INSTR_NEQ, p->pos);
       buzzc_emit_l(g, BUZZVM_INSTR_JUMPNZ, lskip, p->pos);
       buzzc_gen_expr(g, p->a);
-      buzzc_emit_i(g, BUZZVM_INSTR_LSTORE, (int32_t)p->sym->slot, p->pos);
+      buzzc_emit_store(g, p->sym, p->pos);
       buzzc_place(g, lskip);
    }
 }
 
 static void buzzc_gen_function(buzzc_gen_t g, buzzc_fun_t f) {
    buzzc_node_t fn = f->node;
+   g->fun = f;
    buzzc_place(g, f->lab_entry);
+   /* Parameters that closures share get a cell holding the argument */
+   for(uint32_t i = 0; i < fn->nlist; ++i) {
+      buzzc_sym_t p = fn->list[i]->sym;
+      if(!p->cell) continue;
+      buzzc_emit_load(g, p, fn->list[i]->pos);
+      buzzc_emit_declare(g, p, fn->list[i]->pos);
+   }
    buzzc_gen_defaults(g, fn);
    buzzc_node_t body = fn->a;
    for(uint32_t i = 0; i < body->nlist; ++i)
@@ -690,13 +755,26 @@ static void buzzc_gen_function(buzzc_gen_t g, buzzc_fun_t f) {
       .lab_end = f->lab_end
    };
    buzzc_vec_push(g->c, g->c->dbgfuns, df);
-   for(uint32_t i = 0; i < f->inherited.size; ++i) {
-      buzzc_sym_t s = f->inherited.data[i];
-      struct buzzc_dbglocal_s dl = {
-         .name = buzzc_strndup(g->c, s->name, s->len), .slot = s->slot,
-         .lab_from = f->lab_entry, .lab_to = f->lab_end
-      };
-      buzzc_vec_push(g->c, g->c->dbglocals, dl);
+   /* With --target=classic, all the variables of the enclosing functions are copied */
+   if(g->c->classic) {
+      for(uint32_t i = 0; i < f->inherited.size; ++i) {
+         buzzc_sym_t s = f->inherited.data[i];
+         struct buzzc_dbglocal_s dl = {
+            .name = buzzc_strndup(g->c, s->name, s->len), .slot = s->slot,
+            .lab_from = f->lab_entry, .lab_to = f->lab_end
+         };
+         buzzc_vec_push(g->c, g->c->dbglocals, dl);
+      }
+   }
+   else {
+      for(uint32_t i = 0; i < f->captures.size; ++i) {
+         buzzc_sym_t s = f->captures.data[i];
+         struct buzzc_dbglocal_s dl = {
+            .name = buzzc_strndup(g->c, s->name, s->len), .slot = i + 1,
+            .lab_from = f->lab_entry, .lab_to = f->lab_end
+         };
+         buzzc_vec_push(g->c, g->c->dbglocals, dl);
+      }
    }
    for(uint32_t i = 0; i < f->locals.size; ++i) {
       buzzc_sym_t s = f->locals.data[i];
@@ -718,9 +796,8 @@ static void buzzc_register_functions(buzzc_gen_t g, buzzc_node_t* stats, uint32_
    for(uint32_t i = 0; i < n; ++i) {
       buzzc_node_t s = stats[i];
       if(s->kind == BUZZC_N_FUNDEF) {
-         uint32_t entry = buzzc_function_label(g, s->a->fun);
          buzzc_emit_string(g, s->str, s->len, s->pos);
-         buzzc_emit_l(g, BUZZVM_INSTR_PUSHCN, entry, s->pos);
+         buzzc_emit_closure(g, s->a->fun, 1, s->pos);
          buzzc_emit(g, BUZZVM_INSTR_GSTORE, s->pos);
       }
       else if(s->kind == BUZZC_N_INCLUDE) {
@@ -809,7 +886,10 @@ int buzzc_generate(buzzc_t c, buzzc_node_t script) {
    /* Functions, including those created while generating others */
    for(uint32_t i = 0; i < g.pending.size; ++i)
       buzzc_gen_function(&g, g.pending.data[i]);
-   buzzc_vec_free(g.pending);
+   buzzc_vec_free(c->funs);
+   c->funs.data = g.pending.data;
+   c->funs.size = g.pending.size;
+   c->funs.cap = g.pending.cap;
    return c->nerrors == errors;
 }
 
@@ -883,6 +963,34 @@ int buzzc_assemble(buzzc_t c) {
       buzzdebug_local_add(c->dbg, l->name, l->slot,
                           (int32_t)labels[l->lab_from], (int32_t)labels[l->lab_to]);
    }
+   /* Header and function table */
+   if(!c->classic) {
+      buzzbcode_fun_t* funs = (buzzbcode_fun_t*)buzzc_alloc(c, (c->funs.size + 1) * sizeof(buzzbcode_fun_t));
+      for(uint32_t i = 0; i < c->funs.size; ++i) {
+         buzzc_fun_t f = c->funs.data[i];
+         if(f->nlocals > UINT16_MAX || f->node->nlist > UINT16_MAX) {
+            buzzc_error(c, f->node->pos, "this function has more than %u local variables", UINT16_MAX);
+            return 0;
+         }
+         funs[i].entry = labels[f->lab_entry];
+         funs[i].nparams = (uint16_t)f->node->nlist;
+         funs[i].nlocals = (uint16_t)f->nlocals;
+         funs[i].ncaps = (uint16_t)f->captures.size;
+         funs[i].caps = (uint16_t*)buzzc_alloc(c, (f->captures.size + 1) * sizeof(uint16_t));
+         for(uint32_t k = 0; k < f->captures.size; ++k)
+            funs[i].caps[k] = (uint16_t)buzzc_slot_in(c, f->parent, f->captures.data[k]);
+      }
+      uint8_t* out;
+      uint32_t outsize;
+      char err[256];
+      if(!buzzbcode_write(c->bcode, c->bcode_size, funs, c->funs.size, &out, &outsize, err, sizeof(err))) {
+         buzzc_error(c, buzzc_nopos, "internal error: the bytecode is not valid: %s", err);
+         return 0;
+      }
+      free(c->bcode);
+      c->bcode = out;
+      c->bcode_size = outsize;
+   }
    c->dbg->fingerprint = buzzdebug_fingerprint_bcode(c->bcode, c->bcode_size);
    return 1;
 }
@@ -891,6 +999,8 @@ int buzzc_assemble(buzzc_t c) {
 /****************************************/
 
 int buzzc_asm_write(buzzc_t c, FILE* f) {
+   /* Version 2 has a function table: see the end */
+   if(!c->classic) fprintf(f, ".version %d\n\n", BUZZBCODE_VERSION);
    /* Strings */
    fprintf(f, "!%u\n", c->strings.size);
    for(uint32_t i = 0; i < c->strings.size; ++i) {
@@ -924,5 +1034,16 @@ int buzzc_asm_write(buzzc_t c, FILE* f) {
    for(uint32_t i = 0; i < c->dbglocals.size; ++i)
       fprintf(f, ".local %s %u @L%u @L%u\n", c->dbglocals.data[i].name, c->dbglocals.data[i].slot,
               c->dbglocals.data[i].lab_from, c->dbglocals.data[i].lab_to);
+   /* Function table: entry, parameters, local slots, then the slots of the captures */
+   if(!c->classic) {
+      fputc('\n', f);
+      for(uint32_t i = 0; i < c->funs.size; ++i) {
+         buzzc_fun_t fn = c->funs.data[i];
+         fprintf(f, ".fun @L%u %u %u", fn->lab_entry, fn->node->nlist, fn->nlocals);
+         for(uint32_t k = 0; k < fn->captures.size; ++k)
+            fprintf(f, " %u", buzzc_slot_in(c, fn->parent, fn->captures.data[k]));
+         fputc('\n', f);
+      }
+   }
    return !ferror(f);
 }

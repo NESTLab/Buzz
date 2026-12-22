@@ -35,6 +35,7 @@ static void buzzc_reset(buzzc_t c) {
    c->nlabels = 0;
    buzzc_vec_free(c->dbgfuns);
    buzzc_vec_free(c->dbglocals);
+   buzzc_vec_free(c->funs);
    c->ok = 0;
    free(c->bcode);
    c->bcode = NULL;
@@ -78,6 +79,13 @@ void buzzc_add_robot(buzzc_t c, const char* fname) {
 int buzzc_set_standard(buzzc_t c, int std) {
    if(std != 1 && std != 2) return 0;
    c->std = std;
+   return 1;
+}
+
+int buzzc_set_target(buzzc_t c, const char* target) {
+   if(strcmp(target, "buzz2") == 0) c->classic = 0;
+   else if(strcmp(target, "classic") == 0) c->classic = 1;
+   else return 0;
    return 1;
 }
 

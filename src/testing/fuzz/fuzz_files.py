@@ -9,6 +9,12 @@ Errors are fine, crashes are not. Scripts are compiled with random options among
 some of the robot descriptions are damaged too. With --bzzasm, the assembly of each damaged
 script that compiles is assembled again, and must give the same bytecode. The first input that crashes is kept in the
 current directory. Same seed, same inputs.
+
+Bytecode is compiled for both targets. Most damaged bytecode of version 2 gets the
+fingerprint of its damaged bytes, so that the check of the code sees the damage instead of
+the fingerprint. Damaged bytecode that passes the check can loop forever, and the VM has no
+limit on instructions until M3 step 4 (D23): until then, bytecode that hangs is counted but
+is not a failure.
 """
 
 import argparse
@@ -59,6 +65,21 @@ def damage_bytes(data, rnd):
     return bytes(data)
 
 
+def fnv1a(data):
+    h = 14695981039346656037
+    for b in data:
+        h = ((h ^ b) * 1099511628211) & 0xFFFFFFFFFFFFFFFF
+    return h
+
+
+def damage_bcode(data, rnd):
+    """Damages bytecode; version 2 mostly keeps a valid fingerprint."""
+    data = damage_bytes(data, rnd)
+    if len(data) >= 16 and data[:4] == b"\0\0BZ" and rnd.random() < 0.8:
+        data = data[:8] + fnv1a(data[16:]).to_bytes(8, "little") + data[16:]
+    return data
+
+
 def run(cmd, env):
     """Returns None, or how it went wrong."""
     try:
@@ -91,6 +112,7 @@ def main():
     env["BUZZ_INCLUDE_PATH"] = ":".join(args.include)
     env.setdefault("ASAN_OPTIONS", "detect_leaks=0")
     bad = 0
+    hangs = 0
     kept = None
     with tempfile.TemporaryDirectory(prefix="buzzfuzz") as tmp:
         base = os.path.join(tmp, "t")
@@ -98,11 +120,12 @@ def main():
         good = []
         if args.what == "bytecode":
             for f in args.files:
-                if run([args.bzzc, "-b", bo, "-d", bdb, f], env):
-                    continue
-                if os.path.exists(bo):
-                    good.append((open(bo, "rb").read(), open(bdb, "rb").read()))
-                    os.remove(bo)
+                for target in ("buzz2", "classic"):
+                    if run([args.bzzc, "--target=" + target, "-b", bo, "-d", bdb, f], env):
+                        continue
+                    if os.path.exists(bo):
+                        good.append((open(bo, "rb").read(), open(bdb, "rb").read()))
+                        os.remove(bo)
         for _ in range(args.iterations):
             if args.what == "script":
                 text = damage_script(open(rnd.choice(args.files)).read(), rnd)
@@ -130,17 +153,22 @@ def main():
             else:
                 code, debug = rnd.choice(good)
                 with open(bo, "wb") as f:
-                    f.write(damage_bytes(code, rnd))
+                    f.write(damage_bcode(code, rnd))
                 with open(bdb, "wb") as f:
                     f.write(debug)
                 problem = run([args.bzzsim, "-n", "1", "-s", "2", bo, bdb], env)
                 culprit = bo
+            if problem == "hangs" and args.what == "bytecode":
+                hangs += 1
+                problem = None
             if problem:
                 bad += 1
                 if not kept:
                     kept = "fuzz-crash" + os.path.splitext(culprit)[1]
                     shutil.copy(culprit, kept)
                     print(f"{problem}; input saved as {kept}")
+    if hangs:
+        print(f"{hangs} damaged bytecode files loop forever (no instruction limit before M3 step 4)")
     print(f"{bad} of {args.iterations} damaged inputs crashed or hung")
     return 1 if bad else 0
 

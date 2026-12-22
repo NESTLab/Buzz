@@ -477,9 +477,10 @@ z = my_outer(1)
 ```
 An inner function is a local variable of the outer one, as if it were
 written `var my_inner = function(y) { ... }`. Like the [function
-pointers](#funpoint) below, it gets a copy of the variables of the
-outer function when it is created, before it has its own value: it
-can't call itself (the compiler warns).
+pointers](#funpoint) below, it uses the variables of the outer function
+as they are when it runs, not as they were when it was created: it can
+call itself, and a change made by either function is seen by the other
+(see [names and scopes](technical-specifications/syntax.md#names-and-scopes)).
 
 <a name="funpoint"></a>
 

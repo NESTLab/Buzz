@@ -1,5 +1,6 @@
 #include "buzzasm.h"
 #include "buzzdebug.h"
+#include "buzzbcode.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -190,6 +191,30 @@ static void buzz_asm_directive_destroy(uint32_t pos, void* data, void* params) {
    free(d->lab2);
 }
 
+/*
+ * A function of the function table: .fun @entry parameters slots [capture slots...]
+ */
+struct buzz_asm_fun_s {
+   char* lab;
+   buzzbcode_fun_t fun;
+};
+
+static void buzz_asm_fun_destroy(uint32_t pos, void* data, void* params) {
+   struct buzz_asm_fun_s* f = (struct buzz_asm_fun_s*)data;
+   free(f->lab);
+   free(f->fun.caps);
+}
+
+/* Reads a number of at most 'max' into *v; returns 0 if it is not one */
+static int buzz_asm_number(const char* str, uint32_t max, uint32_t* v) {
+   if(!str || !isdigit((unsigned char)*str)) return 0;
+   char* end;
+   unsigned long n = strtoul(str, &end, 10);
+   if(*end || n > max) return 0;
+   *v = (uint32_t)n;
+   return 1;
+}
+
 struct buzz_asm_info_s {
    const char* fname;
    uint8_t* buf;
@@ -249,6 +274,11 @@ int buzz_asm(const char* fname,
    buzzdarray_t directives = buzzdarray_new(10,
                                             sizeof(struct buzz_asm_directive_s),
                                             buzz_asm_directive_destroy);
+   /* Bytecode version, and function table */
+   int version = 1;
+   buzzdarray_t funs = buzzdarray_new(10,
+                                      sizeof(struct buzz_asm_fun_s),
+                                      buzz_asm_fun_destroy);
    /* Make new debug data structure */
    *dbg = buzzdebug_new();
    /* Open file */
@@ -312,6 +342,46 @@ int buzz_asm(const char* fname,
          struct buzz_asm_directive_s d = { 0, NULL, 0, NULL, NULL };
          char* rest = trimline + 1;
          char* kind = strsep(&rest, " \t");
+         if(strcmp(kind, "version") == 0) {
+            uint32_t v;
+            if(!buzz_asm_number(strsep(&rest, " \t"), 1000, &v) || (v != 1 && v != BUZZBCODE_VERSION)) {
+               fprintf(stderr, "ERROR: %s:%zu the bytecode version must be 1 or %d\n", fname, lineno,
+                       BUZZBCODE_VERSION);
+               return 2;
+            }
+            version = (int)v;
+            continue;
+         }
+         if(strcmp(kind, "fun") == 0) {
+            struct buzz_asm_fun_s f;
+            memset(&f, 0, sizeof(f));
+            char* lab = strsep(&rest, " \t");
+            uint32_t np, nl;
+            if(!lab || *lab != '@' ||
+               !buzz_asm_number(strsep(&rest, " \t"), UINT16_MAX, &np) ||
+               !buzz_asm_number(strsep(&rest, " \t"), UINT16_MAX, &nl)) {
+               fprintf(stderr, "ERROR: %s:%zu expected .fun @entry parameters slots [captures...]\n",
+                       fname, lineno);
+               return 2;
+            }
+            f.lab = strdup(lab);
+            f.fun.nparams = (uint16_t)np;
+            f.fun.nlocals = (uint16_t)nl;
+            for(char* cap; (cap = strsep(&rest, " \t")) != NULL; ) {
+               if(!*cap) continue;
+               uint32_t slot;
+               if(!buzz_asm_number(cap, UINT16_MAX, &slot) || f.fun.ncaps == UINT16_MAX) {
+                  fprintf(stderr, "ERROR: %s:%zu bad capture slot \"%s\"\n", fname, lineno, cap);
+                  free(f.lab);
+                  free(f.fun.caps);
+                  return 2;
+               }
+               f.fun.caps = (uint16_t*)realloc(f.fun.caps, (f.fun.ncaps + 1) * sizeof(uint16_t));
+               f.fun.caps[f.fun.ncaps++] = (uint16_t)slot;
+            }
+            buzzdarray_push(funs, &f);
+            continue;
+         }
          if(strcmp(kind, "function") == 0) {
             d.local = 0;
          }
@@ -408,6 +478,8 @@ int buzz_asm(const char* fname,
       l_arg_instr(BUZZVM_INSTR_JUMP);
       l_arg_instr(BUZZVM_INSTR_JUMPZ);
       l_arg_instr(BUZZVM_INSTR_JUMPNZ);
+      i_arg_instr(BUZZVM_INSTR_LCELL);
+      i_arg_instr(BUZZVM_INSTR_CLOSURE);
       /* No match, error */
       fprintf(stderr, "ERROR: %s:%zu unknown instruction \"%s\"\n", fname, lineno, instr);
       return 2;
@@ -439,6 +511,42 @@ int buzz_asm(const char* fname,
       else buzzdebug_function_add(*dbg, d->name, *p1, *p2);
    }
    buzzdarray_destroy(&directives);
+   /* Version 2: header and function table */
+   if(version == 2 && state.retval == 0) {
+      uint32_t n = buzzdarray_size(funs);
+      buzzbcode_fun_t* table = (buzzbcode_fun_t*)calloc(n + 1, sizeof(buzzbcode_fun_t));
+      for(uint32_t i = 0; i < n && state.retval == 0; ++i) {
+         const struct buzz_asm_fun_s* f = &buzzdarray_get(funs, i, struct buzz_asm_fun_s);
+         const int32_t* p = buzzdict_get(labpos, &f->lab, int32_t);
+         if(!p) {
+            fprintf(stderr, "ERROR: %s: unknown label \"%s\"\n", fname, f->lab);
+            state.retval = 2;
+            break;
+         }
+         table[i] = f->fun;
+         table[i].entry = (uint32_t)*p;
+      }
+      uint8_t* out;
+      uint32_t outsize;
+      char err[256];
+      if(state.retval == 0) {
+         if(buzzbcode_write(*buf, *size, table, n, &out, &outsize, err, sizeof(err))) {
+            free(*buf);
+            *buf = out;
+            *size = outsize;
+         }
+         else {
+            fprintf(stderr, "ERROR: %s: %s\n", fname, err);
+            state.retval = 2;
+         }
+      }
+      free(table);
+   }
+   else if(buzzdarray_size(funs) > 0 && state.retval == 0) {
+      fprintf(stderr, "ERROR: %s: .fun needs .version %d\n", fname, BUZZBCODE_VERSION);
+      state.retval = 2;
+   }
+   buzzdarray_destroy(&funs);
    (*dbg)->fingerprint = buzzdebug_fingerprint_bcode(*buf, *size);
    /* Cleanup */
    free(rawline);
@@ -474,6 +582,27 @@ int buzz_deasm(const uint8_t* buf,
    if(!fd) {
       perror(fname);
       return 1;
+   }
+   /*
+    * Phase 0: the header of version 2
+    */
+   if(buzzbcode_version(buf, size) == 2) {
+      buzzbcode_t b;
+      char err[256];
+      if(!buzzbcode_read_header(&b, buf, size, err, sizeof(err))) {
+         fprintf(stderr, "ERROR: %s: %s\n", fname, err);
+         fclose(fd);
+         return 2;
+      }
+      fprintf(fd, ".version %u\n# fingerprint %016" PRIx64 "\n", b.version, b.fingerprint);
+      for(uint32_t f = 0; f < b.nfuns; ++f) {
+         fprintf(fd, ".fun %u %u %u", b.funs[f].entry, b.funs[f].nparams, b.funs[f].nlocals);
+         for(uint32_t c = 0; c < b.funs[f].ncaps; ++c) fprintf(fd, " %u", b.funs[f].caps[c]);
+         fprintf(fd, "\t# function %u, stack %u\n", f, b.funs[f].maxstack);
+      }
+      buf = b.code;
+      size = b.code_size;
+      buzzbcode_free(&b);
    }
    /*
     * Phase 1: fetch the strings

@@ -208,8 +208,7 @@ if(NOT CMAKE_CROSSCOMPILING)
       --what script ${_tools} --bzzasm $<TARGET_FILE:bzzasm> -I ${CMAKE_SOURCE_DIR} -n 200
       ${_robot_options} ${_scripts})
     add_test(NAME fuzz/bytecode
-      COMMAND ${_knownbug} "M3 bytecode is not checked"
-      ${BUZZ_PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/fuzz_files.py
+      COMMAND ${BUZZ_PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/fuzz_files.py
       --what bytecode ${_tools} --bzzsim $<TARGET_FILE:bzzsim> -I ${CMAKE_SOURCE_DIR} -n 200
       ${CMAKE_CURRENT_SOURCE_DIR}/lang/tables.bzz
       ${CMAKE_CURRENT_SOURCE_DIR}/lang/closures.bzz

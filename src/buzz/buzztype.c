@@ -7,7 +7,7 @@
 /****************************************/
 /****************************************/
 
-const char *buzztype_desc[] = { "nil", "integer", "float", "string", "table", "closure", "userdata" };
+const char *buzztype_desc[] = { "nil", "integer", "float", "string", "table", "closure", "userdata", "cell" };
 
 /* Deepest table that a message may hold */
 #define BUZZTYPE_MAX_DEPTH 100
